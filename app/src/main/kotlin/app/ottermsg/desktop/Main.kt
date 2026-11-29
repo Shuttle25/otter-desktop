@@ -16,6 +16,7 @@ import app.ottermsg.desktop.engine.EngineHost
 import app.ottermsg.desktop.files.OpenFiles
 import app.ottermsg.desktop.keys.DesktopKeys
 import app.ottermsg.desktop.platform.DesktopDirs
+import app.ottermsg.desktop.platform.DesktopTls
 import app.ottermsg.desktop.ui.AppModel
 import app.ottermsg.desktop.ui.AppRoot
 import app.ottermsg.desktop.ui.ProvideLanguage
@@ -130,6 +131,7 @@ fun main() {
         is SingleInstance.Result.First -> r.instance
     }
     if (opts.allowPlaintext) log.warning("plaintext node connections allowed (testing only)")
+    DesktopTls.install() // before the engine exists: its TLS contexts take the default provider
     // Task 11: language and the theme's copy, readable before the database is open
     val prefs = DesktopPrefs.at(dirs.dataRoot)
     Languages.apply(prefs.language.value)

@@ -12,17 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -43,7 +37,11 @@ import androidx.compose.ui.unit.sp
 import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.*
+import app.ottermsg.desktop.ui.theme.ContextMenu
 import app.ottermsg.desktop.ui.theme.Dimens
+import app.ottermsg.desktop.ui.theme.MenuItem
+import app.ottermsg.desktop.ui.theme.MenuSeparator
+import app.ottermsg.desktop.ui.theme.rememberContextMenuAnchor
 import app.ottermsg.desktop.ui.theme.OtterTheme
 import org.jetbrains.compose.resources.stringResource
 import java.time.Instant
@@ -114,7 +112,7 @@ fun MessageBubble(m: MessageUi, firstInGroup: Boolean, actions: BubbleActions) {
     val failed = m.outgoing && m.status == MessageStatus.FAILED
     val showAuthor = m.inGroup && firstInGroup && !m.system
     val canCopy = !m.system && text.isNotEmpty()
-    var menu by remember { mutableStateOf(false) }
+    val menu = rememberContextMenuAnchor()
     val copyLabel = stringResource(Res.string.conv_copy)
     val retryLabel = stringResource(Res.string.conv_retry)
     val deleteLabel = stringResource(Res.string.conv_delete)
@@ -132,13 +130,14 @@ fun MessageBubble(m: MessageUi, firstInGroup: Boolean, actions: BubbleActions) {
                 Surface(
                     color = container, shape = RoundedCornerShape(Dimens.bubbleRadius),
                     modifier = Modifier.widthIn(max = maxW).testTag("bubble_${m.localId}")
+                        .then(menu.modifier)
                         .pointerInput(m.localId) {
                             awaitPointerEventScope {
                                 while (true) {
                                     val e = awaitPointerEvent(PointerEventPass.Initial)
                                     if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
                                         e.changes.forEach { it.consume() }
-                                        menu = true
+                                        menu.openAt(e.changes.first().position)
                                     }
                                 }
                             }
@@ -174,16 +173,18 @@ fun MessageBubble(m: MessageUi, firstInGroup: Boolean, actions: BubbleActions) {
                         }
                     }
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (fileReady) DropdownMenuItem(text = { Text(openLabel) }, onClick = { menu = false; actions.onOpenFile(m) })
-                    if (fileReady) DropdownMenuItem(text = { Text(saveLabel) }, onClick = { menu = false; actions.onSaveFile(m.localId) },
-                        modifier = Modifier.testTag("menu_save"))
-                    if (photoReady) DropdownMenuItem(text = { Text(saveLabel) }, onClick = { menu = false; actions.onSavePhoto(m.localId) },
-                        modifier = Modifier.testTag("menu_save"))
-                    if (canCopy) DropdownMenuItem(text = { Text(copyLabel) }, onClick = { menu = false; actions.onCopy(text) })
-                    if (coords != null) DropdownMenuItem(text = { Text(copyCoordsLabel) }, onClick = { menu = false; actions.onCopy(coords) })
-                    if (failed) DropdownMenuItem(text = { Text(retryLabel) }, onClick = { menu = false; actions.onRetry(m.localId) })
-                    if (!m.news) DropdownMenuItem(text = { Text(deleteLabel) }, onClick = { menu = false; actions.onDelete(m.localId) })
+                ContextMenu(menu) {
+                    fun act(f: () -> Unit) = { menu.close(); f() }
+                    if (fileReady) MenuItem(openLabel, act { actions.onOpenFile(m) })
+                    if (fileReady) MenuItem(saveLabel, act { actions.onSaveFile(m.localId) }, Modifier.testTag("menu_save"))
+                    if (photoReady) MenuItem(saveLabel, act { actions.onSavePhoto(m.localId) }, Modifier.testTag("menu_save"))
+                    if (canCopy) MenuItem(copyLabel, act { actions.onCopy(text) })
+                    if (coords != null) MenuItem(copyCoordsLabel, act { actions.onCopy(coords) })
+                    if (failed) MenuItem(retryLabel, act { actions.onRetry(m.localId) })
+                    if (!m.news) {
+                        if (fileReady || photoReady || canCopy || coords != null || failed) MenuSeparator()
+                        MenuItem(deleteLabel, act { actions.onDelete(m.localId) })
+                    }
                 }
             }
             if (failed) Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s4)) {

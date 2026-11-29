@@ -11,7 +11,11 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -134,6 +138,22 @@ class ScreenshotsTest {
         waitFor("settings_root")
     }
 
+    @Test fun messageMenu() = shoot("message-menu", wholeScene = true) {
+        content { MainContent(chatDeps(), scope, onQuit = {}, focused = true) }
+        openChat()
+        waitFor("file_tile_11")
+        onNodeWithTag("bubble_11").performMouseInput { rightClick(Offset(40f, 20f)) }
+        waitFor("menu_save")
+    }
+
+    @Test fun textMenu() = shoot("text-menu", wholeScene = true) {
+        content { MainContent(chatDeps(), scope, onQuit = {}, focused = true) }
+        openChat()
+        onNodeWithTag("composer").performTextInput("See you at the lake")
+        onNodeWithTag("composer").performMouseInput { rightClick(Offset(60f, 10f)) }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Select All")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test fun lockScreen() = shoot("lock") {
         val t = TestLock(now = System.currentTimeMillis())
         runBlocking { t.lock.enable("2468".toCharArray(), biometric = false) }
@@ -208,7 +228,8 @@ class ScreenshotsTest {
             }
         }
 
-    private fun shoot(name: String, scene: DesktopComposeUiTest.() -> Unit) {
+    /** [wholeScene]: the window with its popups (menus); otherwise the root's own layer only. */
+    private fun shoot(name: String, wholeScene: Boolean = false, scene: DesktopComposeUiTest.() -> Unit) {
         val failures = mutableListOf<String>()
         for (d in listOf(false, true)) {
             dark = d
@@ -218,7 +239,7 @@ class ScreenshotsTest {
                 waitForIdle()
                 mainClock.advanceTimeBy(1_000) // ripples and fades settle
                 waitForIdle()
-                val shot = onRoot().captureToImage().toAwtImage()
+                val shot = (if (wholeScene) captureToImage() else onRoot().captureToImage()).toAwtImage()
                 if (RECORD) {
                     file.parentFile.mkdirs(); ImageIO.write(shot, "png", file)
                 } else {

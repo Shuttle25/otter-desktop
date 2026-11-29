@@ -24,8 +24,6 @@ import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -56,6 +55,9 @@ import app.ottermsg.desktop.ui.main.NewGroupUi
 import app.ottermsg.desktop.ui.main.PhotoImages
 import app.ottermsg.desktop.ui.main.hex
 import app.ottermsg.desktop.ui.theme.Dimens
+import app.ottermsg.desktop.ui.theme.DropMenu
+import app.ottermsg.desktop.ui.theme.MenuItem
+import app.ottermsg.desktop.ui.theme.MenuSeparator
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -194,14 +196,16 @@ private fun MemberRow(m: MemberUi, actions: List<MemberAction>, menuOpen: Boolea
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Dimens.s8, vertical = 2.dp))
             }
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
-            for (a in actions) DropdownMenuItem(text = {
-                Text(stringResource(when (a) {
+        DropMenu(expanded = menuOpen, onDismiss = onDismissMenu) {
+            for (a in actions) {
+                if (a == MemberAction.REMOVE && actions.size > 1) MenuSeparator()
+                MenuItem(stringResource(when (a) {
                     MemberAction.MAKE_ADMIN -> Res.string.group_make_admin
                     MemberAction.REMOVE_ADMIN -> Res.string.group_unadmin
                     MemberAction.REMOVE -> Res.string.group_remove
-                }), color = if (a == MemberAction.REMOVE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-            }, onClick = { onAction(a) }, modifier = Modifier.testTag("member_action_${a.name.lowercase()}"))
+                }), onClick = { onAction(a) }, modifier = Modifier.testTag("member_action_${a.name.lowercase()}"),
+                    color = if (a == MemberAction.REMOVE) MaterialTheme.colorScheme.error else Color.Unspecified)
+            }
         }
     }
 }

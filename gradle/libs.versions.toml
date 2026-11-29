@@ -12,6 +12,7 @@ bouncycastle = "1.80" # same as otter-android's catalog
 sqlite-jdbc = "3.53.4.0" # io.github.willena: sqlite-jdbc on SQLite3MultipleCiphers (D154)
 twelvemonkeys = "3.15.3" # ImageIO plugins: WebP, CMYK JPEG (D156)
 metadata-extractor = "2.22.0" # EXIF orientation (D156)
+conscrypt = "2.5.2" # TLS as on the phone: node certificates have an empty name, which the JDK refuses to parse
 
 [libraries]
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
@@ -28,6 +29,7 @@ bouncycastle-prov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = 
 twelvemonkeys-jpeg = { module = "com.twelvemonkeys.imageio:imageio-jpeg", version.ref = "twelvemonkeys" }
 twelvemonkeys-webp = { module = "com.twelvemonkeys.imageio:imageio-webp", version.ref = "twelvemonkeys" }
 metadata-extractor = { module = "com.drewnoakes:metadata-extractor", version.ref = "metadata-extractor" }
+conscrypt-openjdk = { module = "org.conscrypt:conscrypt-openjdk-uber", version.ref = "conscrypt" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

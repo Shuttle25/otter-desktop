@@ -474,4 +474,7 @@
     <string name="settings_autostart">Запускать при входе в систему</string>
     <string name="settings_autostart_sub">Otter запустится вместе с компьютером и будет получать сообщения</string>
     <string name="settings_autostart_unavailable">Доступно в установленной программе</string>
+    <string name="menu_cut">Вырезать</string>
+    <string name="menu_paste">Вставить</string>
+    <string name="menu_select_all">Выделить всё</string>
 </resources>

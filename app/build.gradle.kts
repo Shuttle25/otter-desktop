@@ -36,6 +36,7 @@ dependencies {
     implementation(libs.sqlite); implementation(libs.sqlite.jdbc) // D154: encrypted database driver
     implementation(libs.jna); implementation(libs.jna.platform); implementation(libs.bouncycastle.prov) // D153: keys at rest
     implementation(libs.twelvemonkeys.jpeg); implementation(libs.twelvemonkeys.webp); implementation(libs.metadata.extractor) // D156: photos
+    implementation(libs.conscrypt.openjdk) // TLS to the nodes (DesktopTls)
     implementation(libs.dagger); ksp(libs.dagger.compiler)
     testImplementation(libs.junit); testImplementation(libs.coroutines.test); testImplementation(compose.desktop.uiTestJUnit4)
 }
