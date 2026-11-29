@@ -1,0 +1,22 @@
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.compose)
+    alias(libs.plugins.ksp)
+}
+kotlin { jvmToolchain(21) }
+dependencies {
+    // D151: substituted by the otter-android engine projects (settings.gradle.kts)
+    implementation("app.ottermsg.engine:data-jvm"); implementation("app.ottermsg.engine:database-jvm")
+    implementation(compose.desktop.currentOs); implementation(compose.material3); implementation(compose.materialIconsExtended)
+    implementation(compose.components.resources)
+    implementation(libs.room.runtime); implementation(libs.coroutines.swing)
+    implementation(libs.dagger); ksp(libs.dagger.compiler)
+    testImplementation(libs.junit); testImplementation(libs.coroutines.test); testImplementation(compose.desktop.uiTestJUnit4)
+}
+compose.desktop {
+    application {
+        mainClass = "app.ottermsg.desktop.MainKt"
+        nativeDistributions { packageName = "otter-desktop"; packageVersion = "0.1.0" }
+    }
+}
