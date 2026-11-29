@@ -20,6 +20,7 @@ object DesktopDatabase {
 
     fun open(file: File, key: ByteArray): OtterDatabase {
         require(key.size == 32) { "the database key must be 32 bytes" }
+        // the props hold the key as hex (`key=x'…'`): never log them, never put them in an exception message
         val props = SQLiteMCSqlCipherConfig.getV4Defaults().withRawUnsaltedKey(key).build().toProperties()
         probe(file, props)
         return Room.databaseBuilder<OtterDatabase>(name = file.path, factory = { OtterDatabase_Impl() })

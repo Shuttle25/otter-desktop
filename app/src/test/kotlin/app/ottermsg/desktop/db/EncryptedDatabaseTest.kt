@@ -29,6 +29,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,16 +87,50 @@ class EncryptedDatabaseTest {
         withDb { assertEquals("v", it.settingsDao().get("k")?.decodeToString()) }
     }
 
-    @Test fun noPlaintextOnDisk() {
-        withDb { put(it, "marker", "otter-plain-marker") }
-        val dir = file.parentFile.listFiles()!!.filter { it.name.startsWith(file.name) }
-        assertTrue(dir.isNotEmpty())
-        for (f in dir) {
+    private fun assertNoPlaintext(files: List<File>) {
+        for (f in files) {
             val text = String(f.readBytes(), Charsets.ISO_8859_1)
             assertFalse("${f.name} holds the plaintext marker", text.contains("otter-plain-marker"))
             assertFalse("${f.name} holds the plaintext schema", text.contains("CREATE TABLE"))
         }
+    }
+    private fun dbFiles() = file.parentFile.listFiles()!!.filter { it.name.startsWith(file.name) }
+
+    @Test fun noPlaintextOnDisk() {
+        withDb { db ->
+            put(db, "marker", "otter-plain-marker")
+            // while open, the write sits in the WAL (checkpointed and deleted on close): it must be encrypted too
+            val wal = File(file.path + "-wal")
+            assertTrue("Room runs the file database in WAL mode", wal.exists() && wal.length() > 0)
+            assertNoPlaintext(dbFiles())
+        }
+        assertTrue(dbFiles().isNotEmpty())
+        assertNoPlaintext(dbFiles())
         assertFalse(String(file.readBytes().copyOf(16), Charsets.ISO_8859_1).startsWith("SQLite format 3"))
+    }
+
+    @Test fun autoRollbackInsideTxLeavesDbUsable() = withDb { db ->
+        val dao = db.settingsDao()
+        dao.put(SettingEntity("k", "v".encodeToByteArray()))
+        // a stale inTransaction() makes Room's recycle fail and the writer is never returned: later writes hang
+        withTimeout(5_000) {
+            // INSERT OR ROLLBACK on a duplicate key makes SQLite itself end the transaction Room opened
+            try {
+                db.useWriterConnection { c ->
+                    c.immediateTransaction {
+                        usePrepared("INSERT INTO settings VALUES ('a', x'01')") { it.step() }
+                        usePrepared("INSERT OR ROLLBACK INTO settings VALUES ('k', x'02')") { it.step() }
+                    }
+                }
+                fail("the conflicting insert must throw")
+            } catch (_: androidx.sqlite.SQLiteException) {}
+            dao.put(SettingEntity("after", "ok".encodeToByteArray()))
+            assertEquals("ok", dao.get("after")?.decodeToString())
+            db.tx { dao.put(SettingEntity("tx", "ok".encodeToByteArray())) }
+            assertNull(dao.get("a"))
+            assertEquals("v", dao.get("k")?.decodeToString())
+            assertEquals("ok", dao.get("tx")?.decodeToString())
+        }
     }
 
     @Test fun engineSmokeOnEncryptedFile() = withDb { db ->
@@ -130,6 +167,13 @@ class EncryptedDatabaseTest {
         JdbcSQLiteDriver(props).open(file.path).use { c ->
             fun exec(sql: String) = c.prepare(sql).use { it.step() }
             exec("CREATE TABLE t(i INTEGER, r REAL, s TEXT, b BLOB, n)")
+            for (sql in listOf("INSERT INTO t(i) VALUES (0)", "BEGIN DEFERRED TRANSACTION", "END TRANSACTION")) c.prepare(sql).use {
+                assertEquals(0, it.getColumnCount()); assertEquals(emptyList<String>(), it.getColumnNames())
+                assertFalse(it.step())
+                assertEquals(0, it.getColumnCount()); assertEquals(emptyList<String>(), it.getColumnNames())
+                it.reset(); assertEquals(0, it.getColumnCount())
+            }
+            exec("DELETE FROM t")
             assertFalse(c.inTransaction())
             exec("BEGIN IMMEDIATE TRANSACTION"); assertTrue(c.inTransaction())
             exec("SAVEPOINT 'a'"); exec("RELEASE SAVEPOINT 'a'"); assertTrue(c.inTransaction())
@@ -147,7 +191,9 @@ class EncryptedDatabaseTest {
                 assertEquals(7L, st.getLong(0)); assertEquals(1.5, st.getDouble(1), 0.0); assertEquals("x", st.getText(2))
                 assertArrayEquals(byteArrayOf(1, 2), st.getBlob(3)); assertTrue(st.isNull(4)); assertFalse(st.isNull(0))
                 assertFalse(st.step())
-                st.reset(); assertTrue(st.step()); assertFalse(st.step()) // reset re-executes
+                st.reset(); assertEquals(listOf("i", "r", "s", "b", "n"), st.getColumnNames()) // after the result set closed
+                assertTrue(st.step()); assertFalse(st.step()) // reset re-executes
+                assertEquals(5, st.getColumnCount())
             }
         }
     }
