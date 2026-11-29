@@ -23,12 +23,6 @@ internal fun requireSecretName(name: String) =
 
 private fun posix(f: File) = f.toPath().fileSystem.supportedFileAttributeViews().contains("posix")
 
-/** Creates [dir] if needed; owner-only (0700) on POSIX. */
-internal fun privateDir(dir: File) {
-    Files.createDirectories(dir.toPath())
-    if (posix(dir)) Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------"))
-}
-
 /** Owner read/write only (0600) on POSIX; elsewhere the best java.io.File can do. */
 internal fun makePrivate(file: File) {
     if (posix(file)) Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------"))

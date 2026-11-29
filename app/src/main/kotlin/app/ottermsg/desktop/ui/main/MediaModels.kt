@@ -55,6 +55,10 @@ data class LocationUi(val latE7: Int, val lonE7: Int, val accuracyM: Int = 0, va
 }
 
 /** The phone's LocationMapping (feature/location), without the map. */
+/** True when [systemData] is a readable live-location start (a non-zero live period). */
+internal fun isLiveLocation(systemData: ByteArray?): Boolean =
+    systemData?.let { runCatching { Location.parseFrom(it).livePeriodS != 0 }.getOrNull() } == true
+
 object LocationMapping {
     private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
 

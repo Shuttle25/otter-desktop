@@ -147,7 +147,7 @@ class EngineHost(
 
     private suspend inline fun guarded(what: String, block: () -> Unit) {
         try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-            log.log(Level.WARNING, "start-up step failed: $what", e)
+            log.warning("start-up step failed: $what (${e.javaClass.simpleName})")
         }
     }
 

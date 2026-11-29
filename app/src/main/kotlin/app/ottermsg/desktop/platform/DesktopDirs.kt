@@ -46,11 +46,18 @@ class DesktopDirs(val dataRoot: File, override val cache: File) : AppDirs {
          * Creates [d] owner-only (0700 on POSIX), or narrows an existing folder to exactly that. Missing parents that are
          * not Otter's (e.g. `~/.local/share`) are created with the default permissions.
          */
+        /** Creates [p] (whose parent exists) atomically with mode 0700 on POSIX; throws [FileAlreadyExistsException] when taken. */
+        internal fun createNewPrivateDir(p: java.nio.file.Path) {
+            if (p.fileSystem.supportedFileAttributeViews().contains("posix"))
+                Files.createDirectory(p, PosixFilePermissions.asFileAttribute(OWNER_ONLY))
+            else Files.createDirectory(p)
+        }
+
         internal fun privateDir(d: File) {
             val p = d.toPath().toAbsolutePath()
             p.parent?.let { Files.createDirectories(it) }
             if (!p.fileSystem.supportedFileAttributeViews().contains("posix")) { Files.createDirectories(p); return }
-            try { Files.createDirectory(p, PosixFilePermissions.asFileAttribute(OWNER_ONLY)) } catch (_: FileAlreadyExistsException) { }
+            try { createNewPrivateDir(p) } catch (_: FileAlreadyExistsException) { }
             // an existing folder (or one the umask narrowed further) is set to exactly 0700
             if (Files.getPosixFilePermissions(p) != OWNER_ONLY) Files.setPosixFilePermissions(p, OWNER_ONLY)
         }

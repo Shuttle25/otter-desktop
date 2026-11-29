@@ -69,7 +69,7 @@ data class ChatRow(
 enum class LocationPreview { PIN, LIVE }
 
 internal fun locationPreview(systemData: ByteArray?): LocationPreview {
-    val live = systemData?.let { runCatching { app.ottermsg.proto.v1.Location.parseFrom(it).livePeriodS != 0 }.getOrNull() } == true
+    val live = isLiveLocation(systemData)
     return if (live) LocationPreview.LIVE else LocationPreview.PIN
 }
 

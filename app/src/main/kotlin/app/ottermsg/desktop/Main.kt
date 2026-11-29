@@ -209,7 +209,7 @@ fun main() {
     // the open chat's unsaved draft and any send still in flight, before the engine goes (bounded)
     if (!runBlocking { work.finish() }) log.warning("quit: pending sends or drafts did not finish in time")
     OpenFiles.clear() // D156: decrypted copies of opened files never outlive the app
-    try { engine.stop() } catch (e: Exception) { log.log(Level.WARNING, "engine stop", e) }
+    try { engine.stop() } catch (e: Exception) { log.warning("engine stop failed: ${e.javaClass.simpleName}") }
     work.close()
     instance.close()
     exitProcess(0)

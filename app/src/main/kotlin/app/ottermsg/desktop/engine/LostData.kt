@@ -62,10 +62,7 @@ object LostData {
         while (true) {
             val f = File(root, if (n == 1) name else "$name-$n")
             try {
-                val p = f.toPath()
-                if (p.fileSystem.supportedFileAttributeViews().contains("posix"))
-                    Files.createDirectory(p, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
-                else Files.createDirectory(p)
+                DesktopDirs.createNewPrivateDir(f.toPath())
                 return f
             } catch (_: FileAlreadyExistsException) {
                 n++

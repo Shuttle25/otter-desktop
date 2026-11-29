@@ -13,8 +13,8 @@ import app.ottermsg.desktop.prefs.NotificationPreview
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.*
 import app.ottermsg.desktop.ui.main.hex
+import app.ottermsg.desktop.ui.main.isLiveLocation
 import app.ottermsg.proto.v1.FileShare
-import app.ottermsg.proto.v1.Location
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -93,7 +93,7 @@ data class AlertContent(val title: String, val lines: List<String>) {
             AlertContent(cap(title), messages.filter { !it.outgoing && it.kind in SHOWN }.sortedBy { it.sentMs }.takeLast(MAX_LINES).map { m ->
                 val text = when (m.kind) {
                     MessageKind.PHOTO -> if (m.body.isBlank()) labels.photo else "${labels.photo}: ${m.body}"
-                    MessageKind.LOCATION -> if (isLive(m.systemData)) labels.live else labels.location
+                    MessageKind.LOCATION -> if (isLiveLocation(m.systemData)) labels.live else labels.location
                     MessageKind.FILE -> fileLine(m, labels.file)
                     MessageKind.NEWS -> NewsText.of(m.systemData, labels.language) ?: m.body
                     else -> m.body
@@ -108,8 +108,6 @@ data class AlertContent(val title: String, val lines: List<String>) {
             return "📎 $name" + if (m.body.isBlank()) "" else ": ${m.body}"
         }
 
-        private fun isLive(systemData: ByteArray?): Boolean =
-            systemData?.let { runCatching { Location.parseFrom(it).livePeriodS != 0 }.getOrNull() } == true
     }
 }
 

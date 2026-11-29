@@ -1,5 +1,6 @@
 package app.ottermsg.desktop.keys
 
+import app.ottermsg.desktop.platform.DesktopDirs
 import app.ottermsg.core.database.key.DatabaseKeyProvider
 import app.ottermsg.core.database.key.KeyWrapper
 import java.io.File
@@ -39,7 +40,7 @@ class DesktopKeys(private val keysDir: File, private val noBackupDir: File, priv
     private var dbKeys: DatabaseKeyProvider? = null
     private var seed: KeyWrapper? = null
 
-    init { privateDir(keysDir); privateDir(noBackupDir) }
+    init { DesktopDirs.privateDir(keysDir); DesktopDirs.privateDir(noBackupDir) }
 
     @Synchronized
     fun state(): KeyState {

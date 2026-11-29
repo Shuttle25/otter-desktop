@@ -49,6 +49,8 @@ as `-P` properties instead:
 | `-Dotter.dataDir=/path` | Keep everything, the cache included, under this folder (a second, throwaway account) |
 | `-Dotter.keyStore=none` | Do not use the OS key store: the app asks for a start password |
 | `-Dotter.allowPlaintext=true` | Allow `ws://` node addresses (loopback test nodes only) |
+| `OTTER_ALLOW_PLAINTEXT=1` (environment variable) | The same as `-Dotter.allowPlaintext=true`: enables `ws://`; for development and loopback only, off by default |
+| `-Dotter.lockTimeoutMs=5000` | Lock after 5 s away (smoke tests only) |
 | `-Dotter.downloadsDir=/path` | «Save to Downloads» writes here |
 
 ## Where the data lives

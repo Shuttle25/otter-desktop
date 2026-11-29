@@ -88,7 +88,7 @@ class AppModel(
 
     private suspend fun bootNow() {
         val b = try { withContext(io) { engine.boot() } } catch (e: Exception) {
-            log.log(Level.WARNING, "boot failed", e); EngineHost.Boot.KeyStoreUnavailable
+            log.warning("boot failed: ${e.javaClass.simpleName}"); EngineHost.Boot.KeyStoreUnavailable
         }
         _state.value = when (b) {
             is EngineHost.Boot.NeedsStartPassword -> AppState.StartPassword(b.firstTime)

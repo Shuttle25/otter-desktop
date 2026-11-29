@@ -5,6 +5,10 @@ phone: debug build 0.16.0 (20) of `otter-android` branch `dsk2-engine` (`233ee9d
 built before the emulator was started; no Gradle ran while it was up. Rows 1–8 ran on 2026-11-29 on the development PC;
 "—" = not run yet (owner: the real laptop and a Windows VM).
 
+Note: every row ran on the app image built from `5d5af25`. The later `e31456c` (`jdk.localedata` bundled, the theme row
+in appearance) was checked by the unit tests and by the runtime image's `release` modules list only; Russian dates on
+the image must be re-checked in the owner's laptop row.
+
 Setup: the DSK1 throwaway two-node network `x`/`y` in a scratch directory (dev passphrase, `--plain` endpoints on
 **127.0.0.1**, `[mesh] allow_plain`, no FCM key), as in `otter-android/docs/dsk1-manual-test.md`. The phone reaches `x`
 only through `adb reverse tcp:9381`; the desktop connects to `x` directly on loopback. Invites from the throwaway
