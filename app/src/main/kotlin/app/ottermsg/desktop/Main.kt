@@ -32,10 +32,7 @@ data class LaunchOptions(
     val allowPlaintext: Boolean,
     /** `-Dotter.dataDir=/path`: everything (cache too) under this folder instead of the user's data folder. */
     val dataDir: File?,
-    /**
-     * `-Dotter.keyStore=os|none`: whether the OS key store may be used. A [dataDir] override defaults to `none` (the
-     * start password), so a test instance never touches the user's real keyring item.
-     */
+    /** `-Dotter.keyStore=os|none`: whether the OS key store may be used (default `os`; its items are per data folder). */
     val useOsKeyStore: Boolean,
 ) {
     fun dirs(): DesktopDirs = dataDir?.let { DesktopDirs(it, File(it, "cache")) } ?: DesktopDirs.forThisUser()
@@ -46,7 +43,7 @@ data class LaunchOptions(
             return LaunchOptions(
                 allowPlaintext = props("otter.allowPlaintext") == "true" || env("OTTER_ALLOW_PLAINTEXT") == "1",
                 dataDir = dataDir,
-                useOsKeyStore = when (props("otter.keyStore")) { "os" -> true; "none" -> false; else -> dataDir == null },
+                useOsKeyStore = props("otter.keyStore") != "none",
             )
         }
     }
@@ -63,6 +60,7 @@ fun main() {
     }
     if (opts.allowPlaintext) log.warning("plaintext node connections allowed (testing only)")
     var first = true
+    // built lazily, on IO inside the first boot: choosing the key store may show a keyring prompt
     val engine = HostEngine {
         val d = if (first) dirs.also { first = false } else opts.dirs()
         val store = if (opts.useOsKeyStore) DesktopKeys.chooseStore(d.dataRoot) else null

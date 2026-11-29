@@ -41,9 +41,9 @@ fun AppRoot(
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when (val s = state) {
             AppState.Booting -> Booting()
-            is AppState.StartPassword -> StartPasswordScreen(s, model::submitStartPassword, model::clearStartPasswordError)
-            is AppState.KeyStoreLost -> KeyStoreLostScreen(s.busy, wrongKey = false, onRestore = model::restoreFromBackup)
-            is AppState.WrongKey -> KeyStoreLostScreen(s.busy, wrongKey = true, onRestore = model::restoreFromBackup)
+            is AppState.StartPassword -> StartPasswordScreen(s, model::submitStartPassword, model::clearStartPasswordError, model::restoreFromBackup)
+            is AppState.KeyStoreLost -> KeyStoreLostScreen(s.busy, wrongKey = false, onRestore = model::restoreFromBackup, error = s.error)
+            is AppState.WrongKey -> KeyStoreLostScreen(s.busy, wrongKey = true, onRestore = model::restoreFromBackup, error = s.error)
             is AppState.KeyStoreUnavailable -> KeyStoreUnavailableScreen(s.busy, model::retry)
             is AppState.Onboarding -> OnboardingRoute(s.model, scope)
             is AppState.Main -> main(s.component, s.username)

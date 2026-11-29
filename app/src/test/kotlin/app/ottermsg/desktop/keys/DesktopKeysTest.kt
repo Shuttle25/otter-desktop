@@ -190,6 +190,14 @@ class DesktopKeysTest {
         assertEquals(null, DesktopKeys.chooseStore(dataDir))
     }
 
+    @Test fun keyringItemsArePerDataFolder() {
+        val a = Files.createTempDirectory("a").toFile()
+        val id = LibsecretStore.rootId(a)
+        assertTrue(id.matches(Regex("[0-9a-f]{16}")))
+        assertEquals(id, LibsecretStore.rootId(File(a, "x/..")))
+        assertFalse(id == LibsecretStore.rootId(Files.createTempDirectory("b").toFile()))
+    }
+
     private fun assertNoPlainSecrets(vararg secrets: ByteArray) {
         val files = listOf(keysDir, noBackup).flatMap { it.walk().filter(File::isFile).toList() }
         assertTrue(files.isNotEmpty())

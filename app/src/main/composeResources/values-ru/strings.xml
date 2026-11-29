@@ -89,5 +89,14 @@
     <string name="key_unavailable_retry">Повторить</string>
     <string name="key_moving">Убираем старые данные в сторону…</string>
 
+    <string name="key_move_failed">Не удалось перенести старые данные. Ничего не изменено.</string>
+    <string name="key_error_generic">Что-то пошло не так. Повторите попытку.</string>
+    <string name="key_forgot">Восстановить из резервной копии</string>
+    <string name="key_forgot_title">Забыли пароль запуска?</string>
+    <string name="key_forgot_text">Без него данные на этом компьютере не открыть. Otter перенесёт их в сторону (они не удаляются), а аккаунт вы восстановите из резервной копии или по 24 словам.</string>
+    <string name="key_forgot_confirm">Перенести и восстановить</string>
+    <string name="ui_cancel">Отмена</string>
+    <string name="onb_restore_hide_password">Скрыть пароль</string>
+
     <string name="main_signed_in">Вы вошли как @%1$s</string>
 </resources>

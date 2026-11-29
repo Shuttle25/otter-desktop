@@ -2,33 +2,68 @@ package app.ottermsg.desktop.engine
 
 import app.ottermsg.desktop.platform.DesktopDirs
 import java.io.File
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * D153: data that can no longer be opened (the key store's item is gone, or the database does not open with the key)
- * is moved aside, never deleted, so a fresh account can be restored next to it: `otter.db` → `otter.db.lost-<ts>` (and its
- * `-wal`/`-shm`/`-journal`), the wrapped database key, the key mode and the start password files, and the media folder.
+ * D153: data that can no longer be opened (the key store's item is gone, the database does not open with the key, or the
+ * start password is forgotten) is moved aside, never deleted, so a fresh account can be restored next to it. Everything
+ * goes into one new folder `<dataRoot>/lost-<UTC ts>[-n]/`: the key files first (`keys/mode`, the start password files,
+ * `no_backup/db.key`; a half-done move then still reads as KeyStoreLost, never as a fresh start over old data), then
+ * `otter.db` with its `-wal`/`-shm`/`-journal`, then the media folder. If any move fails, the ones done are moved back
+ * and the error is rethrown. Afterwards the disposable cache (decrypted thumbnails, open copies) is emptied.
  */
 object LostData {
     private val TS: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC)
 
-    /** Returns the paths moved; afterwards the folders look like a first run (the next [EngineHost] boots fresh). */
-    fun moveAside(dirs: DesktopDirs, database: File, now: Instant = Instant.now()): List<File> {
-        val suffix = ".lost-" + TS.format(now)
-        val db = listOf("", "-wal", "-shm", "-journal").map { File(database.path + it) }
-        val keys = listOf(File(dirs.noBackup, "db.key"), File(dirs.keysDir, "mode"), File(dirs.keysDir, "start.salt"),
-            File(dirs.keysDir, "start.check"))
-        val moved = mutableListOf<File>()
-        for (f in db + keys + dirs.files) {
-            if (!f.exists()) continue
-            val to = File(f.path + suffix)
-            Files.move(f.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE)
-            moved += to
+    /** Returns the new folder; afterwards the data folder looks like a first run (the next [EngineHost] boots fresh). */
+    fun moveAside(
+        dirs: DesktopDirs, database: File, now: Instant = Instant.now(),
+        move: (Path, Path) -> Unit = { from, to -> Files.move(from, to, StandardCopyOption.ATOMIC_MOVE) },
+    ): File {
+        val sources = listOf(File(dirs.keysDir, "mode"), File(dirs.keysDir, "start.salt"), File(dirs.keysDir, "start.check"),
+            File(dirs.noBackup, "db.key")) +
+            listOf("", "-wal", "-shm", "-journal").map { File(database.path + it) } +
+            dirs.files
+        val lost = newFolder(dirs.dataRoot, "lost-" + TS.format(now))
+        val done = mutableListOf<Pair<Path, Path>>()
+        try {
+            for (f in sources) {
+                if (!f.exists()) continue
+                val to = File(lost, f.name).toPath()
+                move(f.toPath(), to)
+                done += f.toPath() to to
+            }
+        } catch (e: Throwable) {
+            for ((from, to) in done.asReversed()) runCatching { Files.move(to, from, StandardCopyOption.ATOMIC_MOVE) }
+                .onFailure { e.addSuppressed(it) }
+            if (lost.list()?.isEmpty() == true) lost.delete()
+            throw e
         }
-        return moved
+        dirs.cache.listFiles()?.forEach { it.deleteRecursively() }
+        return lost
+    }
+
+    /** `<root>/<name>`, or `<name>-2`, `-3`, … when taken; created owner-only. */
+    private fun newFolder(root: File, name: String): File {
+        var n = 1
+        while (true) {
+            val f = File(root, if (n == 1) name else "$name-$n")
+            try {
+                val p = f.toPath()
+                if (p.fileSystem.supportedFileAttributeViews().contains("posix"))
+                    Files.createDirectory(p, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+                else Files.createDirectory(p)
+                return f
+            } catch (_: FileAlreadyExistsException) {
+                n++
+            }
+        }
     }
 }

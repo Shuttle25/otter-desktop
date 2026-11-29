@@ -91,5 +91,14 @@
     <string name="key_unavailable_retry">Try again</string>
     <string name="key_moving">Moving the old data aside…</string>
 
+    <string name="key_move_failed">Could not move the old data aside. Nothing was changed.</string>
+    <string name="key_error_generic">Something went wrong. Try again.</string>
+    <string name="key_forgot">Restore from backup</string>
+    <string name="key_forgot_title">Forgot the start password?</string>
+    <string name="key_forgot_text">The data on this computer cannot be opened without it. Otter will move it aside (it is not deleted) and you restore your account from the backup or with your 24 words.</string>
+    <string name="key_forgot_confirm">Move aside and restore</string>
+    <string name="ui_cancel">Cancel</string>
+    <string name="onb_restore_hide_password">Hide password</string>
+
     <string name="main_signed_in">Signed in as @%1$s</string>
 </resources>

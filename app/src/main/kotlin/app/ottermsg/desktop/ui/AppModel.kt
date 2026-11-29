@@ -31,29 +31,34 @@ interface Engine {
     fun stop()
 }
 
-/** [Engine] over [EngineHost]; [makeHost] builds a fresh host (after [moveDataAside] the key store is chosen anew). */
+/**
+ * [Engine] over [EngineHost]. [makeHost] builds a host on first use, i.e. on IO inside [boot] (choosing the key store may
+ * show a keyring prompt), and again after [moveDataAside] so the key store is chosen anew.
+ */
 class HostEngine(private val makeHost: () -> EngineHost) : Engine {
-    @Volatile var host: EngineHost = makeHost(); private set
-    override fun boot() = host.boot()
-    override fun start() = host.start()
-    override fun setStartPassword(pw: CharArray) = host.keys.setStartPassword(pw)
-    override fun unlockWithStartPassword(pw: CharArray) = host.keys.unlockWithStartPassword(pw)
-    override fun moveDataAside() {
-        val h = host
+    private var current: EngineHost? = null
+    @Synchronized private fun host(): EngineHost = current ?: makeHost().also { current = it }
+    override fun boot() = host().boot()
+    override fun start() = host().start()
+    override fun setStartPassword(pw: CharArray) = host().keys.setStartPassword(pw)
+    override fun unlockWithStartPassword(pw: CharArray) = host().keys.unlockWithStartPassword(pw)
+    @Synchronized override fun moveDataAside() {
+        val h = host()
         check(h.component == null) { "the engine is running" }
         LostData.moveAside(h.dirs, h.databaseFile)
-        host = makeHost()
+        current = null
     }
-    override fun stop() = host.stop()
+    @Synchronized override fun stop() { current?.stop() }
 }
 
 sealed interface AppState {
     data object Booting : AppState
     /** [firstTime]: set a password (twice); else unlock. [busy] while the KEK is derived (Argon2, ~1 s). */
     data class StartPassword(val firstTime: Boolean, val busy: Boolean = false, val error: StringResource? = null) : AppState
-    data class KeyStoreLost(val busy: Boolean = false) : AppState
+    /** [error]: moving the old data aside failed. */
+    data class KeyStoreLost(val busy: Boolean = false, val error: StringResource? = null) : AppState
     data class KeyStoreUnavailable(val busy: Boolean = false) : AppState
-    data class WrongKey(val busy: Boolean = false) : AppState
+    data class WrongKey(val busy: Boolean = false, val error: StringResource? = null) : AppState
     data class Onboarding(val component: DesktopComponent, val model: OnboardingModel) : AppState
     data class Main(val component: DesktopComponent, val username: String) : AppState
 }
@@ -123,12 +128,14 @@ class AppModel(
         }
         _state.value = s.copy(busy = true, error = null)
         scope.launch {
-            val ok = try {
-                withContext(io) { if (s.firstTime) { engine.setStartPassword(pw); true } else engine.unlockWithStartPassword(pw) }
+            val error = try {
+                val ok = withContext(io) { if (s.firstTime) { engine.setStartPassword(pw); true } else engine.unlockWithStartPassword(pw) }
+                if (ok) null else Res.string.key_password_wrong
             } catch (e: Exception) {
-                log.log(Level.WARNING, "start password", e); false
+                log.log(Level.WARNING, "start password failed: ${e.javaClass.simpleName}")
+                Res.string.key_error_generic
             } finally { pw.fill('\u0000') }
-            if (ok) bootNow() else _state.value = s.copy(busy = false, error = Res.string.key_password_wrong)
+            if (error == null) bootNow() else _state.value = s.copy(busy = false, error = error)
         }
     }
 
@@ -143,12 +150,16 @@ class AppModel(
         scope.launch { bootNow() }
     }
 
-    /** KeyStoreLost / WrongKey → move the old data aside (never deleted) and go to the restore flow. */
+    /**
+     * KeyStoreLost / WrongKey / a forgotten start password → move the old data aside (never deleted, [LostData]) and go to
+     * the restore flow. A failed move leaves everything in place and shows [Res.string.key_move_failed].
+     */
     fun restoreFromBackup() {
         val s = _state.value
         val busy = when (s) {
-            is AppState.KeyStoreLost -> if (s.busy) return else s.copy(busy = true)
-            is AppState.WrongKey -> if (s.busy) return else s.copy(busy = true)
+            is AppState.KeyStoreLost -> if (s.busy) return else s.copy(busy = true, error = null)
+            is AppState.WrongKey -> if (s.busy) return else s.copy(busy = true, error = null)
+            is AppState.StartPassword -> if (s.busy || s.firstTime) return else s.copy(busy = true, error = null)
             else -> return
         }
         _state.value = busy
@@ -156,7 +167,15 @@ class AppModel(
             try {
                 withContext(io) { engine.moveDataAside() }
             } catch (e: Exception) {
-                log.log(Level.WARNING, "moving the old data aside failed", e); _state.value = s; return@launch
+                log.log(Level.WARNING, "moving the old data aside failed: ${e.javaClass.simpleName}")
+                val failed = Res.string.key_move_failed
+                _state.value = when (s) {
+                    is AppState.KeyStoreLost -> s.copy(busy = false, error = failed)
+                    is AppState.WrongKey -> s.copy(busy = false, error = failed)
+                    is AppState.StartPassword -> s.copy(busy = false, error = failed)
+                    else -> s
+                }
+                return@launch
             }
             restoreNext = true
             bootNow()

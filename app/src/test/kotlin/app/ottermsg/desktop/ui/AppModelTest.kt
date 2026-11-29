@@ -35,11 +35,13 @@ class AppModelTest {
         val queue = ArrayDeque(boots.toList())
         val log = mutableListOf<String>()
         var unlockOk = true
+        var setFails = false
+        var moveFails = false
         override fun boot(): Boot = queue.removeFirst().also { log += "boot" }
         override fun start() { log += "start" }
-        override fun setStartPassword(pw: CharArray) { log += "set:${String(pw)}" }
+        override fun setStartPassword(pw: CharArray) { if (setFails) throw IllegalStateException("x"); log += "set:${String(pw)}" }
         override fun unlockWithStartPassword(pw: CharArray): Boolean { log += "unlock:${String(pw)}"; return unlockOk }
-        override fun moveDataAside() { log += "aside" }
+        override fun moveDataAside() { if (moveFails) throw java.io.IOException("x"); log += "aside" }
         override fun stop() { log += "stop" }
     }
 
@@ -135,5 +137,46 @@ class AppModelTest {
         m.restoreFromBackup()
         assertEquals(AppState.StartPassword(true), m.state.value)
         assertEquals(listOf("boot", "aside", "boot"), e.log)
+    }
+
+    @Test fun aFailedMoveIsShownAndCanBeRetried() = runTest {
+        val e = FakeEngine(Boot.KeyStoreLost, Boot.Ready(component))
+        val m = model(e); m.boot()
+        e.moveFails = true
+        m.restoreFromBackup()
+        assertEquals(AppState.KeyStoreLost(error = Res.string.key_move_failed), m.state.value)
+        e.moveFails = false
+        m.restoreFromBackup()
+        assertTrue(m.state.value is AppState.Onboarding)
+    }
+
+    @Test fun aFailedMoveOnWrongKeyToo() = runTest {
+        val e = FakeEngine(Boot.WrongDatabaseKey).apply { moveFails = true }
+        val m = model(e); m.boot(); m.restoreFromBackup()
+        assertEquals(AppState.WrongKey(error = Res.string.key_move_failed), m.state.value)
+    }
+
+    @Test fun settingTheStartPasswordFailingIsNotAWrongPassword() = runTest {
+        val e = FakeEngine(Boot.NeedsStartPassword(true)).apply { setFails = true }
+        val m = model(e); m.boot()
+        m.submitStartPassword("0123456789".toCharArray(), "0123456789".toCharArray())
+        assertEquals(AppState.StartPassword(true, error = Res.string.key_error_generic), m.state.value)
+    }
+
+    @Test fun forgottenStartPasswordMovesDataAsideThenRestores() = runTest {
+        val e = FakeEngine(Boot.NeedsStartPassword(false), Boot.NeedsStartPassword(true), Boot.Ready(component))
+        val m = model(e); m.boot()
+        m.restoreFromBackup()
+        assertEquals(AppState.StartPassword(true), m.state.value)
+        m.submitStartPassword("0123456789".toCharArray(), "0123456789".toCharArray())
+        val ob = m.state.value as AppState.Onboarding
+        assertEquals(OnboardingStep.RESTORE_LINK, ob.model.state.value.step)
+        assertEquals(listOf("boot", "aside", "boot", "set:0123456789", "boot", "start"), e.log)
+    }
+
+    @Test fun firstRunCannotMoveDataAside() = runTest {
+        val e = FakeEngine(Boot.NeedsStartPassword(true))
+        val m = model(e); m.boot(); m.restoreFromBackup()
+        assertEquals(AppState.StartPassword(true), m.state.value); assertEquals(listOf("boot"), e.log)
     }
 }

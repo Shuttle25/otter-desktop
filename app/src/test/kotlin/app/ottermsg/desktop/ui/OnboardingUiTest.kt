@@ -9,7 +9,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import app.ottermsg.desktop.res.Res
+import app.ottermsg.desktop.res.key_move_failed
 import app.ottermsg.desktop.ui.keystate.KeyStoreLostScreen
+import app.ottermsg.desktop.ui.keystate.StartPasswordScreen
 import app.ottermsg.desktop.ui.onboarding.FakeRegistrar
 import app.ottermsg.desktop.ui.onboarding.FakeRestorer
 import app.ottermsg.desktop.ui.onboarding.OnboardingModel
@@ -65,10 +68,29 @@ class OnboardingUiTest {
 
     @Test fun keyStoreLostOffersRestore() = runComposeUiTest {
         var clicked = 0
-        setContent { OtterTheme(ThemeMode.DARK) { KeyStoreLostScreen(busy = false, wrongKey = false) { clicked++ } } }
+        setContent { OtterTheme(ThemeMode.DARK) { KeyStoreLostScreen(busy = false, wrongKey = false, onRestore = { clicked++ }, error = Res.string.key_move_failed) } }
         onNodeWithText("The key is gone").assertIsDisplayed()
         onNodeWithText("Restore from backup").performClick()
         assertEquals(1, clicked)
+        onNodeWithText("Could not move the old data aside. Nothing was changed.").assertIsDisplayed()
+    }
+
+    @Test fun unlockScreenOffersRestoreAfterAConfirmation() = runComposeUiTest {
+        var forgot = 0
+        var submitted: String? = null
+        setContent {
+            OtterTheme(ThemeMode.LIGHT) {
+                StartPasswordScreen(AppState.StartPassword(firstTime = false), { pw, _ -> submitted = String(pw) }, {}, { forgot++ })
+            }
+        }
+        onNodeWithTag("start_password").performTextInput("secret-pw")
+        onNodeWithText("Unlock").performClick()
+        assertEquals("secret-pw", submitted)
+        onNodeWithText("Unlock").assertIsNotEnabled() // the field was cleared
+        onNodeWithText("Restore from backup").performClick()
+        assertEquals(0, forgot)
+        onNodeWithText("Move aside and restore").performClick()
+        assertEquals(1, forgot)
     }
 
     @Test fun lostDataLeadsToTheRestoreLinkScreen() = runComposeUiTest {

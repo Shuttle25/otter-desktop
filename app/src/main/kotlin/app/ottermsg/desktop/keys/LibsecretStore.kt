@@ -5,6 +5,8 @@ import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.ptr.PointerByReference
+import java.io.File
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -13,10 +15,13 @@ class SecretStoreException(message: String) : Exception(message)
 
 /**
  * D153, Linux: secrets in the Secret Service (GNOME keyring) via libsecret's simple password API, bound with JNA.
- * Schema `app.ottermsg.desktop` with one string attribute `name`; item label `Otter Desktop (<name>)`; default
- * collection; the value is stored base64-encoded (libsecret passwords are NUL-terminated strings).
+ * Schema `app.ottermsg.desktop` with string attributes `name` and `root` (the data folder's [rootId], so every data folder
+ * has its own items); item label `Otter Desktop (<name>, <root>)`; default collection; the value is stored
+ * base64-encoded (libsecret passwords are NUL-terminated strings).
  */
-class LibsecretStore : SecretStore {
+class LibsecretStore(dataRoot: File) : SecretStore {
+    private val root = rootId(dataRoot)
+
     @Suppress("FunctionName")
     private interface Secret : Library {
         // the attribute varargs are (key, value, ..., NULL); Kotlin vararg → Java varargs → JNA calls it as variadic
@@ -45,6 +50,7 @@ class LibsecretStore : SecretStore {
         val gobject = Native.load("gobject-2.0", GObject::class.java)
         val schemaName = cString(SCHEMA)
         val attrName = cString(ATTR)
+        val attrRoot = cString(ATTR_ROOT)
         // SecretSchema (LP64): const gchar *name @0; SecretSchemaFlags flags @8 (+4 pad);
         // SecretSchemaAttribute attributes[32] @16, each {const gchar *name @0; SecretSchemaAttributeType type @8; pad} = 16 B;
         // gint reserved @528 (+4 pad); gpointer reserved1..7 @536..584 → 592 B. An attribute with a NULL name ends the list.
@@ -54,8 +60,10 @@ class LibsecretStore : SecretStore {
             setInt(8, 0) // SECRET_SCHEMA_NONE: the schema name is stored and matched as xdg:schema
             setPointer(16, attrName)
             setInt(24, 0) // SECRET_SCHEMA_ATTRIBUTE_STRING
+            setPointer(32, attrRoot)
+            setInt(40, 0) // SECRET_SCHEMA_ATTRIBUTE_STRING
         }
-        Native_(secret, glib, gobject, schema, listOf(schemaName, attrName))
+        Native_(secret, glib, gobject, schema, listOf(schemaName, attrName, attrRoot))
     }
 
     private val probe: Boolean by lazy {
@@ -80,7 +88,8 @@ class LibsecretStore : SecretStore {
         try {
             val n = native
             val err = PointerByReference()
-            val ok = n.secret.secret_password_store_sync(n.schema, COLLECTION_DEFAULT, "Otter Desktop ($name)", pw, null, err, ATTR, name, null)
+            val ok = n.secret.secret_password_store_sync(n.schema, COLLECTION_DEFAULT, "Otter Desktop ($name, $root)", pw, null, err,
+                ATTR, name, ATTR_ROOT, root, null)
             raise(err, "store")
             if (ok == 0) throw SecretStoreException("Secret Service: store failed")
         } finally {
@@ -92,7 +101,7 @@ class LibsecretStore : SecretStore {
         requireSecretName(name)
         val n = native
         val err = PointerByReference()
-        val p = n.secret.secret_password_lookup_sync(n.schema, null, err, ATTR, name, null)
+        val p = n.secret.secret_password_lookup_sync(n.schema, null, err, ATTR, name, ATTR_ROOT, root, null)
         raise(err, "lookup")
         if (p == null) {
             // NULL without a GError is both "no such item" and "unlock prompt dismissed" (the item stays hidden in a
@@ -120,7 +129,7 @@ class LibsecretStore : SecretStore {
         requireSecretName(name)
         val n = native
         val err = PointerByReference()
-        n.secret.secret_password_clear_sync(n.schema, null, err, ATTR, name, null) // FALSE = nothing to delete
+        n.secret.secret_password_clear_sync(n.schema, null, err, ATTR, name, ATTR_ROOT, root, null) // FALSE = nothing to delete
         raise(err, "clear")
     }
 
@@ -148,15 +157,21 @@ class LibsecretStore : SecretStore {
         throw SecretStoreException("Secret Service $op failed: $msg")
     }
 
-    private companion object {
-        const val SCHEMA = "app.ottermsg.desktop"
-        const val ATTR = "name"
-        const val PROBE = "probe"
-        const val COLLECTION_DEFAULT = "default" // SECRET_COLLECTION_DEFAULT
-        const val SCHEMA_SIZE = 592L
-        const val SERVICE_NONE = 0 // SECRET_SERVICE_NONE
-        const val COLLECTION_NONE = 0 // SECRET_COLLECTION_NONE
+    companion object {
+        private const val SCHEMA = "app.ottermsg.desktop"
+        private const val ATTR = "name"
+        private const val ATTR_ROOT = "root"
 
-        fun cString(s: String) = s.toByteArray().let { b -> Memory(b.size + 1L).apply { write(0, b, 0, b.size); setByte(b.size.toLong(), 0) } }
+        /** The first 16 hex digits of SHA-256 of the data folder's canonical path. */
+        fun rootId(dataRoot: File): String =
+            MessageDigest.getInstance("SHA-256").digest(dataRoot.canonicalPath.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+
+        private const val PROBE = "probe"
+        private const val COLLECTION_DEFAULT = "default" // SECRET_COLLECTION_DEFAULT
+        private const val SCHEMA_SIZE = 592L
+        private const val SERVICE_NONE = 0 // SECRET_SERVICE_NONE
+        private const val COLLECTION_NONE = 0 // SECRET_COLLECTION_NONE
+
+        private fun cString(s: String) = s.toByteArray().let { b -> Memory(b.size + 1L).apply { write(0, b, 0, b.size); setByte(b.size.toLong(), 0) } }
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import app.ottermsg.desktop.res.Res
+import app.ottermsg.desktop.res.onb_restore_hide_password
 import app.ottermsg.desktop.res.onb_restore_show_password
 import org.jetbrains.compose.resources.stringResource
 
@@ -37,7 +38,7 @@ fun PasswordField(
         trailingIcon = {
             IconButton(onClick = { visible = !visible }) {
                 Icon(if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                    contentDescription = stringResource(Res.string.onb_restore_show_password))
+                    contentDescription = stringResource(if (visible) Res.string.onb_restore_hide_password else Res.string.onb_restore_show_password))
             }
         },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),

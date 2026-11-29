@@ -133,16 +133,16 @@ class DesktopKeys(private val keysDir: File, private val noBackupDir: File, priv
 
         /**
          * The store for `<dataDir>/keys` ([app.ottermsg.desktop.platform.DesktopDirs.keysDir]): DPAPI on Windows; on Linux
-         * the Secret Service, unprobed in `os` mode (errors then surface as [KeyState.KeyStoreUnavailable]), none in
+         * the Secret Service (items of this data folder only), unprobed in `os` mode (errors then surface as [KeyState.KeyStoreUnavailable]), none in
          * `password` mode, and on first run only if a probe round trip works (else null: start password mode).
          */
         fun chooseStore(dataDir: File): SecretStore? {
             val keysDir = File(dataDir, KEYS_DIR)
             if (DpapiStore.isWindows()) return DpapiStore(keysDir)
             return when (readMode(File(keysDir, MODE_FILE))) {
-                MODE_OS -> LibsecretStore()
+                MODE_OS -> LibsecretStore(dataDir)
                 MODE_PASSWORD -> null
-                else -> LibsecretStore().takeIf { it.available() }
+                else -> LibsecretStore(dataDir).takeIf { it.available() }
             }
         }
 

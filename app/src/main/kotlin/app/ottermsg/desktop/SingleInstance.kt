@@ -36,11 +36,24 @@ class SingleInstance private constructor(
             val s = try { server.accept() } catch (_: SocketException) { return } catch (_: IOException) { continue }
             s.use {
                 it.soTimeout = 2_000
-                val line = runCatching { it.getInputStream().bufferedReader().readLine() }.getOrNull()
-                if (line?.trim() == SHOW) _show.tryEmit(Unit)
+                if (readRequest(it) == SHOW) _show.tryEmit(Unit)
             }
         }
     }
+
+    /** At most [MAX_REQUEST] bytes up to a newline; anything longer, or not a line, is no request. */
+    private fun readRequest(s: Socket): String? = runCatching {
+        val buf = ByteArray(MAX_REQUEST)
+        var n = 0
+        val input = s.getInputStream()
+        while (n < buf.size) {
+            val b = input.read()
+            if (b < 0) break
+            if (b == '\n'.code) return@runCatching String(buf, 0, n, Charsets.US_ASCII).trim()
+            buf[n++] = b.toByte()
+        }
+        null
+    }.getOrNull()
 
     override fun close() {
         runCatching { server.close() }
@@ -59,6 +72,7 @@ class SingleInstance private constructor(
 
     companion object {
         private const val SHOW = "show"
+        private const val MAX_REQUEST = 16
         private val log = Logger.getLogger("SingleInstance")
 
         /** Claims [dataRoot] for this process, or tells the instance that holds it to show itself. */

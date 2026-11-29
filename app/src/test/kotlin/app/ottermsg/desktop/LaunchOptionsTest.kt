@@ -19,11 +19,11 @@ class LaunchOptionsTest {
         assertFalse(opts(mapOf("otter.allowPlaintext" to "yes")).allowPlaintext)
     }
 
-    @Test fun aDataDirOverrideKeepsAwayFromTheRealKeyring() {
+    @Test fun dataDirAndKeyStoreOverrides() {
         val o = opts(mapOf("otter.dataDir" to "/tmp/x"))
-        assertEquals(File("/tmp/x"), o.dataDir); assertFalse(o.useOsKeyStore)
-        assertTrue(opts(mapOf("otter.dataDir" to "/tmp/x", "otter.keyStore" to "os")).useOsKeyStore)
-        assertFalse(opts(mapOf("otter.keyStore" to "none")).useOsKeyStore)
+        assertEquals(File("/tmp/x"), o.dataDir); assertTrue(o.useOsKeyStore)
+        assertFalse(opts(mapOf("otter.dataDir" to "/tmp/x", "otter.keyStore" to "none")).useOsKeyStore)
+        assertTrue(opts(mapOf("otter.keyStore" to "os")).useOsKeyStore)
     }
 
     @Test fun systemDarkFromGsettings() {
