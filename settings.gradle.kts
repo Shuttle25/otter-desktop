@@ -11,6 +11,8 @@ rootProject.name = "otter-desktop"
 include(":app")
 // D151: the engine is built from otter-android, never copied
 val engineDir = providers.gradleProperty("otter.android.dir").getOrElse("../otter-android")
+// A release is built only from otter-android main (D151): make a dev engine checkout impossible to miss
+if (engineDir != "../otter-android") logger.warn("WARNING: engine linked from $engineDir, not ../otter-android (dev build, never a release)")
 includeBuild(engineDir) {
     dependencySubstitution {
         substitute(module("app.ottermsg.engine:data-jvm")).using(project(":core:data-jvm"))
