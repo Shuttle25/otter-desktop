@@ -49,11 +49,18 @@ only in the linked engine and is never copied. Copied UI code must not contain p
 
 ## DSK1 — engine split (otter-android only; next phone release with nothing new for users) (D152)
 
-- Convert `core:database` and `core:data` to Kotlin Multiplatform modules with `commonMain`, `androidMain` and
-  `jvmMain` source sets. `core:crypto`, `core:signal`, `core:network` and `core:proto` stay plain JVM and are used
-  as they are.
-- Room 2.8 KMP. Replace the Android-only `withTransaction` and similar calls with the KMP transaction API.
-- Platform seams: small interfaces in `commonMain`, with the Android implementations moved from today's code.
+- No Kotlin Multiplatform. `core:database` and `core:data` keep their Android builds unchanged, but their sources are
+  split: `src/main/kotlin` is shared and Android-free, and `src/android/kotlin` holds Android adapters, Hilt modules
+  and the Android sides of the seams. New plain-JVM modules `core:database-jvm` and `core:data-jvm` compile the
+  shared folder (plus their own `src/jvm/kotlin`) for desktop. The phone keeps its own compile, so its Room code
+  generation and runtime are untouched, and the JVM build fails if shared code touches Android.
+  `core:crypto`, `core:signal`, `core:network` and `core:proto` stay plain JVM and are used as they are.
+- Transactions go through `OtterDatabase.tx { }`: Room's `withTransaction` on the phone (unchanged), and
+  `useWriterConnection { immediateTransaction { } }` on desktop.
+- Room allows blocking DAO functions only on Android. The one blocking DAO, `SignalKvDao` (libsignal store
+  callbacks), therefore has two same-named versions: the phone's, unchanged, in `src/android/kotlin`, and a desktop
+  one in `core:database-jvm` whose blocking calls wrap suspend queries.
+- Platform seams: small interfaces in `src/main/kotlin`, with the Android implementations moved from today's code.
 
 | Seam | Android (today's behaviour) | Desktop (DSK2) |
 |---|---|---|
