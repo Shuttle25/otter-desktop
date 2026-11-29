@@ -64,6 +64,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import app.ottermsg.core.data.directory.PersonFinder
+import app.ottermsg.core.data.media.SharedMediaSource
+import app.ottermsg.desktop.ui.panel.PanelModel
+import app.ottermsg.desktop.ui.panel.RightPanel
 import app.ottermsg.core.data.group.GroupStore
 import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.data.push.ActiveConversation
@@ -92,6 +95,8 @@ class MainDeps(
     val io: CoroutineDispatcher = Dispatchers.IO,
     /** D156: photos and files of the open conversation. */
     val media: ConversationMedia = NoMedia,
+    /** D149: the right panel's attachments (counts, previews, the tabs). */
+    val shared: SharedMediaSource = SharedMediaSource.NONE,
 )
 
 /** [ChatSource] over the engine graph. */
@@ -105,7 +110,7 @@ class EngineChatSource(private val c: DesktopComponent) : ChatSource {
 }
 
 fun mainDeps(c: DesktopComponent) = MainDeps(EngineChatSource(c), c.conversations(), c.personFinder(), c.groups(),
-    c.activeConversation(), c.appVisibility(), media = EngineMedia.of(c))
+    c.activeConversation(), c.appVisibility(), media = EngineMedia.of(c), shared = c.sharedMedia())
 
 const val CONNECTING_GRACE_MS = 2_000L
 
@@ -127,7 +132,7 @@ sealed interface LeftPane {
 val OVERLAY_BELOW = 900.dp
 val SINGLE_BELOW = 600.dp
 val LIST_WIDTH = 320.dp
-val PANEL_WIDTH = 320.dp
+val PANEL_WIDTH = 360.dp
 
 /** The signed-in app (DSK2 Task 8). [work] outlives the window (sends, drafts; drained on quit). */
 @Composable
@@ -177,15 +182,15 @@ fun rememberAppFocused(): Boolean {
 }
 
 /**
- * Three panes: the chat list (search on top), the conversation (or «Выберите чат») and the right panel (Task 10 fills
- * [panel]). Ctrl+F search, Ctrl+K quick switcher, Esc closes the panel / goes back, Ctrl+Q quits. The window's focus
- * is [AppVisibility]; the open conversation is the [ActiveConversation] while the window is focused.
+ * Three panes: the chat list (search on top), the conversation (or «Выберите чат») and the right panel (profile / group
+ * info and «Вложения», D149; overlaid below [OVERLAY_BELOW], in place of the conversation below [SINGLE_BELOW]).
+ * Ctrl+F search, Ctrl+K quick switcher, Esc steps back in the panel / closes it / goes back, Ctrl+Q quits. The window's
+ * focus is [AppVisibility]; the open conversation is the [ActiveConversation] while the window is focused.
  */
 @Composable
 fun MainContent(
     deps: MainDeps, scope: CoroutineScope, onQuit: () -> Unit,
     focused: Boolean = rememberAppFocused(),
-    panel: @Composable (ConversationModel, onClose: () -> Unit) -> Unit = { m, close -> EmptyPanel(m, close) },
     work: AppWork = remember(scope) { AppWork(scope) },
 ) {
     val quit by rememberUpdatedState(onQuit)
@@ -206,13 +211,20 @@ fun MainContent(
         conv = m
         onDispose { m?.close(); if (conv === m) conv = null }
     }
+    var panelModel by remember { mutableStateOf<PanelModel?>(null) }
+    DisposableEffect(conv, panelOpen) {
+        val c = conv
+        val m = if (panelOpen && c != null) PanelModel(c.conversationId, deps.store, deps.groups, deps.shared, deps.media, scope, deps.io, work) else null
+        panelModel = m
+        onDispose { m?.close(); if (panelModel === m) panelModel = null }
+    }
     LaunchedEffect(focused) { deps.visibility.visible = focused }
     LaunchedEffect(conv, focused) { conv?.setVisible(focused) }
 
     fun open(id: Long) { left = LeftPane.Chats; selected = id }
     fun back(): Boolean {
         when {
-            panelOpen -> panelOpen = false
+            panelOpen -> if (panelModel?.back() != true) panelOpen = false
             left is LeftPane.NewGroup -> left = LeftPane.NewChat(NewChatModel(deps.groups.observeContacts(), deps.people, deps.io))
             left is LeftPane.NewChat -> left = LeftPane.Chats
             selected != null -> selected = null
@@ -243,6 +255,15 @@ fun MainContent(
         val singlePane = maxWidth < SINGLE_BELOW
         SideEffect { single = singlePane }
         val overlay = maxWidth < OVERLAY_BELOW
+        val panel: @Composable () -> Unit = {
+            val c = conv; val pm = panelModel
+            if (c != null && pm != null && pm.conversationId == c.conversationId) key(c.conversationId) {
+                RightPanel(c, pm, single = singlePane, onClose = { panelOpen = false }, onShowInChat = { id ->
+                    c.showInChat(id)
+                    if (overlay) panelOpen = false // the message must be visible: the panel covers it
+                })
+            }
+        }
         val leftPane: @Composable () -> Unit = {
             when (val l = left) {
                 LeftPane.Chats -> ChatsPane(chats, selected, search, ::open,
@@ -263,22 +284,28 @@ fun MainContent(
             else EmptyState(stringResource(Res.string.main_select_chat), stringResource(Res.string.main_select_chat_text))
         }
         if (singlePane) {
-            Box(Modifier.fillMaxSize()) { if (conv != null) middle() else leftPane() }
+            Box(Modifier.fillMaxSize()) {
+                when {
+                    conv == null -> leftPane()
+                    panelOpen -> Box(Modifier.fillMaxSize().testTag("right_panel")) { panel() }
+                    else -> middle()
+                }
+            }
         } else Row(Modifier.fillMaxSize()) {
             Box(Modifier.width(LIST_WIDTH).fillMaxHeight().testTag("left_pane")) { leftPane() }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Box(Modifier.weight(1f).fillMaxHeight()) { middle() }
             if (panelOpen && conv != null && !overlay) {
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Box(Modifier.width(PANEL_WIDTH).fillMaxHeight().testTag("right_panel")) { panel(conv!!) { panelOpen = false } }
+                Box(Modifier.width(PANEL_WIDTH).fillMaxHeight().testTag("right_panel")) { panel() }
             }
         }
-        if (panelOpen && conv != null && overlay) {
+        if (panelOpen && conv != null && overlay && !singlePane) {
             Surface(shadowElevation = 8.dp, tonalElevation = 2.dp,
                 modifier = Modifier.align(Alignment.CenterEnd).widthIn(max = PANEL_WIDTH).fillMaxWidth().fillMaxHeight().testTag("right_panel")) {
                 Row {
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Box(Modifier.weight(1f)) { panel(conv!!) { panelOpen = false } }
+                    Box(Modifier.weight(1f)) { panel() }
                 }
             }
         }
@@ -329,23 +356,6 @@ private fun ConnectionBanner(state: ConnectionState) {
         if (state is ConnectionState.Connecting) { delay(CONNECTING_GRACE_MS); now = System.currentTimeMillis() }
     }
     bannerFor(state, since, now)?.let { StatusBanner(stringResource(it)) }
-}
-
-/** Until Task 10: the panel's frame with the chat's title and a close button. */
-@Composable
-fun EmptyPanel(model: ConversationModel, onClose: () -> Unit) {
-    val ui by model.ui.collectAsState()
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = Dimens.topBarHeight).padding(start = Dimens.s16, end = Dimens.s4),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(conversationTitle(ui), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).semantics { heading() })
-            IconButton(onClick = onClose, modifier = Modifier.testTag("panel_close")) {
-                Icon(Icons.Outlined.Close, contentDescription = stringResource(Res.string.main_panel_close))
-            }
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    }
 }
 
 /** Ctrl+K: type to filter the chats, ↑/↓ to pick, Enter opens, Esc closes. */

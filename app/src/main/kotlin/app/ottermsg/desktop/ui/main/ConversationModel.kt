@@ -473,6 +473,30 @@ class ConversationModel(
     fun savePhoto(localId: Long) { scope.launch { saved(runCatching { media.savePhoto(localId) }.getOrNull()) } }
     private fun saved(f: File?) { _fileEvents.tryEmit(if (f != null) FileEvent.Saved(f.name) else FileEvent.SaveFailed) }
 
+    // ---- «Показать в чате» (D149) ----
+    private val _jumpTo = MutableStateFlow<Long?>(null)
+    /** A message the list should scroll to (consumed with [jumpDone] once it is on screen). */
+    val jumpTo: StateFlow<Long?> = _jumpTo
+    private val _highlight = MutableStateFlow<Long?>(null)
+    /** The message briefly highlighted after «Показать в чате». */
+    val highlight: StateFlow<Long?> = _highlight
+    private var highlightJob: Job? = null
+
+    /** Scrolls the conversation to message [localId] and highlights it for [HIGHLIGHT_MS] once it is there. */
+    fun showInChat(localId: Long) {
+        highlightJob?.cancel()
+        _highlight.value = localId
+        _jumpTo.value = localId
+    }
+
+    /** The list scrolled to [localId]: the highlight fades after [HIGHLIGHT_MS]. */
+    fun jumpDone(localId: Long) {
+        if (_jumpTo.value != localId) return
+        _jumpTo.value = null
+        highlightJob?.cancel()
+        highlightJob = scope.launch { delay(HIGHLIGHT_MS); if (_highlight.value == localId) _highlight.value = null }
+    }
+
     suspend fun photo(localId: Long, maxPx: Int): ImageBitmap? = media.photo(localId, maxPx)
     fun photoCorrupt(localId: Long): Boolean = media.corrupt(localId)
     suspend fun thumb(localId: Long, bytes: ByteArray?): ImageBitmap? = media.thumb(localId, bytes)
@@ -480,6 +504,7 @@ class ConversationModel(
     companion object {
         const val DRAFT_DEBOUNCE_MS = 500L
         const val LIVE_TICK_MS = 30_000L
+        const val HIGHLIGHT_MS = 2_000L
         val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
         fun isImageName(name: String) = name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
         private val log = Logger.getLogger("ConversationModel")

@@ -60,10 +60,11 @@ private object WindowCorner : PopupPositionProvider {
 
 /**
  * The photo on a dark full-window overlay, fitted to the window (decoded at the window's size, ≤ 4096 px). Esc, the
- * close button or a click beside the photo closes it; «Сохранить в Загрузки» saves the decrypted photo.
+ * close button or a click beside the photo closes it; «Сохранить в Загрузки» saves the decrypted photo; from «Вложения»
+ * also «Показать в чате».
  */
 @Composable
-fun PhotoViewer(localId: Long, images: PhotoImages, onSave: () -> Unit, onClose: () -> Unit) {
+fun PhotoViewer(localId: Long, images: PhotoImages, onSave: () -> Unit, onClose: () -> Unit, onShowInChat: (() -> Unit)? = null) {
     val focus = remember { FocusRequester() }
     Popup(popupPositionProvider = WindowCorner, onDismissRequest = onClose, properties = PopupProperties(focusable = true),
         onKeyEvent = { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { onClose(); true } else false }) {
@@ -83,6 +84,9 @@ fun PhotoViewer(localId: Long, images: PhotoImages, onSave: () -> Unit, onClose:
             }
             Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(Dimens.s8), horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically) {
+                if (onShowInChat != null) TextButton(onClick = onShowInChat, modifier = Modifier.testTag("viewer_show_in_chat")) {
+                    Text(stringResource(Res.string.media_show_in_chat), color = Color.White)
+                }
                 if (image != null) TextButton(onClick = onSave, modifier = Modifier.testTag("viewer_save")) {
                     Icon(Icons.Outlined.Download, contentDescription = null, tint = Color.White)
                     Text(stringResource(Res.string.save_downloads), color = Color.White, modifier = Modifier.padding(start = Dimens.s8))

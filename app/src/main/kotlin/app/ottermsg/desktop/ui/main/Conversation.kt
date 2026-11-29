@@ -1,6 +1,8 @@
 package app.ottermsg.desktop.ui.main
 
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.SmallFloatingActionButton
@@ -262,6 +264,17 @@ private fun Messages(ui: ConversationUi, model: ConversationModel, actions: Bubb
         }
     }
     LaunchedEffect(atBottom) { if (atBottom) newWhileAway = 0 }
+    // «Показать в чате»: once the message is in the list, scroll it into the middle of the view
+    val jump by model.jumpTo.collectAsState()
+    val highlight by model.highlight.collectAsState()
+    LaunchedEffect(jump, reversed) {
+        val id = jump ?: return@LaunchedEffect
+        val index = reversed.indexOfFirst { it is ConversationItem.Bubble && it.message.localId == id }
+        if (index < 0) return@LaunchedEffect
+        val offset = -(listState.layoutInfo.viewportSize.height / 3)
+        listState.scrollToItem(index + 1, offset) // + the spacer at index 0
+        model.jumpDone(id)
+    }
     Box(Modifier.fillMaxSize()) {
     if (ui.loaded && ui.items.isEmpty()) {
         EmptyState(stringResource(Res.string.conv_empty_title), if (ui.canWrite) stringResource(Res.string.conv_empty_text) else "",
@@ -282,7 +295,7 @@ private fun Messages(ui: ConversationUi, model: ConversationModel, actions: Bubb
                         m.resetName != null -> SystemLine(stringResource(Res.string.conv_system_reset, m.resetName))
                         m.keyChangedName != null -> SystemLine(stringResource(Res.string.conv_system_key_changed, m.keyChangedName))
                         m.event != null -> SystemLine(groupEventText(m.event, ui.me, ui::nameOf))
-                        else -> MessageBubble(m, item.firstInGroup, actions)
+                        else -> HighlightBox(m.localId == highlight, m.localId) { MessageBubble(m, item.firstInGroup, actions) }
                     }
                 }
             }
@@ -297,6 +310,13 @@ private fun Messages(ui: ConversationUi, model: ConversationModel, actions: Bubb
         }
     }
     }
+}
+
+/** A soft tint behind the message «Показать в чате» jumped to; it fades out. */
+@Composable
+private fun HighlightBox(on: Boolean, localId: Long, content: @Composable () -> Unit) {
+    val color by animateColorAsState(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent, tween(400))
+    Box(Modifier.fillMaxWidth().background(color).then(if (on) Modifier.testTag("highlight_$localId") else Modifier)) { content() }
 }
 
 /** The «↓ N» count after a new incoming message: reset at the bottom (the list follows), else one more. */
