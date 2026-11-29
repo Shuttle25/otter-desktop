@@ -4,13 +4,13 @@
     {
       "id": 0,
       "subject": "Task 0: Workspace",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** Branches, worktree and a recorded starting point.\n\nSee plan section 'Task 0: Workspace'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"`git -C ../otter-android-dsk2 log --oneline -1` → main's tip; `git branch --show-current` → `dsk2`.\", \"acceptanceCriteria\": [\"`otter-desktop` is on branch `dsk2`; `otter-android-dsk2` is a worktree on `dsk2-engine` from `otter-android`\"]}\n```"
     },
     {
       "id": 1,
       "subject": "Task 1: Desktop Gradle build linked to the engine",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** `otter-desktop` builds a Compose desktop app that has the shared engine on its classpath.\n\nSee plan section 'Task 1: Desktop Gradle build linked to the engine'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"`$G :app:test` → BUILD SUCCESSFUL\", \"acceptanceCriteria\": [\"`$G :app:test` passes; `EngineLinkTest` builds `MediaFiles(JvmAppDirs(tmp))` and an in-memory\", \"`$G :app:run` opens a window titled «Otter» (closed by hand).\", \"The engine comes from `otter.android.dir` through `includeBuild` with dependency substitution; nothing from\"]}\n```",
       "blockedBy": [
         0
@@ -19,7 +19,7 @@
     {
       "id": 2,
       "subject": "Task 2: Encrypted database spike — go/no-go (D154)",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** Room's `OtterDatabase` on an encrypted file through SQLite3MultipleCiphers (SQLCipher v4 scheme).\n\nSee plan section 'Task 2: Encrypted database spike — go/no-go (D154)'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"`$G :app:test --tests '*EncryptedDatabaseTest'` → PASS\", \"acceptanceCriteria\": [\"Opens with the right 32-byte key; writes, reads, `Flow` emits, `tx {}` rolls back on throw (same checks as\", \"Reopening with a wrong key fails with `WrongDatabaseKey` (no partial open, file untouched).\", \"The file has no plaintext: a written marker string `otter-plain-marker` is not in the file bytes, and the\"]}\n```",
       "blockedBy": [
         1
@@ -28,7 +28,7 @@
     {
       "id": 3,
       "subject": "Task 3: Engine — shared EXIF container stripping (otter-android-dsk2)",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** The pure JPEG/PNG/WebP container allow-list moves from `AndroidExifStripper` into shared code, so the desktop\n\nSee plan section 'Task 3: Engine — shared EXIF container stripping (otter-android-dsk2)'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"`$G :core:data:testDebugUnitTest :core:data-jvm:test` → BUILD SUCCESSFUL\", \"acceptanceCriteria\": [\"Phone `ExifStripperTest` passes unchanged; `$G :core:data:testDebugUnitTest :core:data-jvm:test` pass.\", \"`git diff` shows the container code moved without changes (only `private` → `internal` where needed).\"]}\n```",
       "blockedBy": [
         2
@@ -37,7 +37,7 @@
     {
       "id": 4,
       "subject": "Task 4: Keys at rest (D153)",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** The database key and the seed are protected by the OS key store, with a start-password fallback.\n\nSee plan section 'Task 4: Keys at rest (D153)'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"`$G :app:test --tests '*keys*'` and `OTTER_IT_KEYRING=1 $G :app:test --tests '*LibsecretStoreIT'` → PASS\", \"acceptanceCriteria\": [\"Unit tests pass; the keyring IT passes on this laptop with the GNOME keyring and leaves no item behind.\", \"Keys never appear in logs, exceptions or files in plaintext.\"]}\n```",
       "blockedBy": [
         3
@@ -46,7 +46,7 @@
     {
       "id": 5,
       "subject": "Task 5: Desktop seams",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** JVM implementations of every engine seam and host interface.\n\nSee plan section 'Task 5: Desktop seams'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"`$G :app:test` → BUILD SUCCESSFUL\", \"acceptanceCriteria\": []}\n```",
       "blockedBy": [
         4
@@ -55,7 +55,7 @@
     {
       "id": 6,
       "subject": "Task 6: Engine graph and headless end-to-end",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** A plain Dagger component builds the whole engine; two desktop engines talk through a throwaway node.\n\nSee plan section 'Task 6: Engine graph and headless end-to-end'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"`$G :app:test` and `OTTER_IT_NODE=… OTTER_IT_NET=… $G :app:test --tests '*TwoDesktopsIT'` → PASS\", \"acceptanceCriteria\": [\"The component compiles (Dagger generates factories for engine classes); `$G :app:test` passes.\", \"`TwoDesktopsIT` passes against a throwaway loopback node.\"]}\n```",
       "blockedBy": [
         5
@@ -64,7 +64,7 @@
     {
       "id": 7,
       "subject": "Task 7: App shell, onboarding and restore",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** Launch → unlock/boot → onboarding or main window; sign-up and restore work from the UI.\n\nSee plan section 'Task 7: App shell, onboarding and restore'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"\", \"acceptanceCriteria\": [\"UI tests (`runComposeUiTest`) for the onboarding happy path with a fake `Registrar`, username validation, and\", \"Manual: sign-up against the scratch node from `$G :app:run -Potter.allowPlaintext=true` reaches the main window.\"]}\n```",
       "blockedBy": [
         6
@@ -73,7 +73,7 @@
     {
       "id": 8,
       "subject": "Task 8: Main window — chats and conversation",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** Three-pane window with chat list, text conversation, new chat and new group.\n\nSee plan section 'Task 8: Main window — chats and conversation'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"\", \"acceptanceCriteria\": [\"UI tests with fake stores: list shows unread/muted, Enter sends, Shift+Enter adds a line, Esc closes panel.\", \"Manual against the scratch node and a phone emulator: text both ways, group message.\"]}\n```",
       "blockedBy": [
         7
@@ -82,7 +82,7 @@
     {
       "id": 9,
       "subject": "Task 9: Photos, files, locations in the conversation (D156)",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** Media send/receive with the desktop's file handling.\n\nSee plan section 'Task 9: Photos, files, locations in the conversation (D156)'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"\", \"acceptanceCriteria\": [\"Unit tests pass. Manual with the phone emulator: photo both ways, original photo stripped (Pillow check),\"]}\n```",
       "blockedBy": [
         8
@@ -91,7 +91,7 @@
     {
       "id": 10,
       "subject": "Task 10: Right panel",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** Profile / group info with shared media tabs and members.\n\nSee plan section 'Task 10: Right panel'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"\", \"acceptanceCriteria\": []}\n```",
       "blockedBy": [
         9
@@ -100,7 +100,7 @@
     {
       "id": 11,
       "subject": "Task 11: Settings and app lock",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** Settings screen and the PIN lock.\n\nSee plan section 'Task 11: Settings and app lock'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"\", \"acceptanceCriteria\": []}\n```",
       "blockedBy": [
         10
@@ -109,7 +109,7 @@
     {
       "id": 12,
       "subject": "Task 12: Tray, notifications, autostart (D155)",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** Close to tray, OS notifications, autostart toggle.\n\nSee plan section 'Task 12: Tray, notifications, autostart (D155)'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"\", \"acceptanceCriteria\": []}\n```",
       "blockedBy": [
         11
@@ -118,12 +118,12 @@
     {
       "id": 13,
       "subject": "Task 13: Screenshots, end-to-end, hand-over",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** Evidence and a runnable build for the owner.\n\nSee plan section 'Task 13: Screenshots, end-to-end, hand-over'.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"\", \"acceptanceCriteria\": [\"All tests pass; screenshots committed.\", \"End to end on this laptop (throwaway loopback nodes, phone emulator + desktop): text, photo, 300 MB file, group\", \"`$G :app:createDistributable` produces `app/build/compose/binaries/main/app/otter-desktop`; the owner runs it by\", \"Windows VM rows and owner laptop rows listed with \\\"—\\\".\", \"`dsk2-engine` is reviewed, phone tests pass, and it is ready to merge to `otter-android` main (merge only on\"]}\n```",
       "blockedBy": [
         12
       ]
     }
   ],
-  "lastUpdated": "2026-11-29T03:29:24.608844+00:00"
+  "lastUpdated": "2026-11-29T08:57:47.845257+00:00"
 }
