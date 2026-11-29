@@ -301,7 +301,7 @@ fun MainContent(
             }
         }
         if (panelOpen && conv != null && overlay && !singlePane) {
-            Surface(shadowElevation = 8.dp, tonalElevation = 2.dp,
+            Surface(shadowElevation = 8.dp, color = MaterialTheme.colorScheme.background,
                 modifier = Modifier.align(Alignment.CenterEnd).widthIn(max = PANEL_WIDTH).fillMaxWidth().fillMaxHeight().testTag("right_panel")) {
                 Row {
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
