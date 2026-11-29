@@ -13,6 +13,7 @@ dependencies {
     implementation(libs.room.runtime); implementation(libs.coroutines.swing)
     implementation(libs.sqlite); implementation(libs.sqlite.jdbc) // D154: encrypted database driver
     implementation(libs.jna); implementation(libs.jna.platform); implementation(libs.bouncycastle.prov) // D153: keys at rest
+    implementation(libs.twelvemonkeys.jpeg); implementation(libs.twelvemonkeys.webp); implementation(libs.metadata.extractor) // D156: photos
     implementation(libs.dagger); ksp(libs.dagger.compiler)
     testImplementation(libs.junit); testImplementation(libs.coroutines.test); testImplementation(compose.desktop.uiTestJUnit4)
 }

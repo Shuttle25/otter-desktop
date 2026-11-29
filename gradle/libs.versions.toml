@@ -10,6 +10,8 @@ sqlite = "2.6.1" # MUST equal otter-android's (Room's driver API)
 jna = "5.17.0"
 bouncycastle = "1.80" # same as otter-android's catalog
 sqlite-jdbc = "3.53.4.0" # io.github.willena: sqlite-jdbc on SQLite3MultipleCiphers (D154)
+twelvemonkeys = "3.15.3" # ImageIO plugins: WebP, CMYK JPEG (D156)
+metadata-extractor = "2.22.0" # EXIF orientation (D156)
 
 [libraries]
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
@@ -23,6 +25,9 @@ sqlite-jdbc = { module = "io.github.willena:sqlite-jdbc", version.ref = "sqlite-
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 bouncycastle-prov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+twelvemonkeys-jpeg = { module = "com.twelvemonkeys.imageio:imageio-jpeg", version.ref = "twelvemonkeys" }
+twelvemonkeys-webp = { module = "com.twelvemonkeys.imageio:imageio-webp", version.ref = "twelvemonkeys" }
+metadata-extractor = { module = "com.drewnoakes:metadata-extractor", version.ref = "metadata-extractor" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
