@@ -1,0 +1,336 @@
+package app.ottermsg.desktop.ui.main
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import app.ottermsg.core.data.directory.PersonFinder
+import app.ottermsg.core.data.group.GroupStore
+import app.ottermsg.core.data.messaging.ConversationStore
+import app.ottermsg.core.data.push.ActiveConversation
+import app.ottermsg.core.data.push.AppVisibility
+import app.ottermsg.core.database.model.ConversationSummary
+import app.ottermsg.core.network.ConnectionState
+import app.ottermsg.desktop.di.DesktopComponent
+import app.ottermsg.desktop.res.Res
+import app.ottermsg.desktop.res.*
+import app.ottermsg.desktop.ui.theme.Dimens
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/** Everything the main window takes from the engine (fakes in UI tests). */
+class MainDeps(
+    val chats: ChatSource, val store: ConversationStore, val people: PersonFinder, val groups: GroupStore,
+    val active: ActiveConversation = ActiveConversation(), val visibility: AppVisibility = AppVisibility(),
+    val io: CoroutineDispatcher = Dispatchers.IO,
+)
+
+/** [ChatSource] over the engine graph. */
+class EngineChatSource(private val c: DesktopComponent) : ChatSource {
+    override fun summaries(): Flow<List<ConversationSummary>> = c.messages().observeSummaries()
+    override fun names(): Flow<Map<String, String>> = c.conversations().observeContacts().map { cs -> cs.associate { it.userId.hex() to it.displayName } }
+    override val directorySynced: Flow<Boolean> get() = c.directorySync().synced
+    override val connection: StateFlow<ConnectionState> get() = c.syncEngine().connection
+    override suspend fun myId(): ByteArray = c.conversations().myId()
+    override suspend fun setMuted(conversationId: Long, muted: Boolean) = c.conversations().setMuted(conversationId, muted)
+}
+
+fun mainDeps(c: DesktopComponent) = MainDeps(EngineChatSource(c), c.conversations(), c.personFinder(), c.groups(),
+    c.activeConversation(), c.appVisibility())
+
+const val CONNECTING_GRACE_MS = 2_000L
+
+/** The phone's banner rule: offline → calm strip; connecting only when it takes noticeably long; online → nothing. */
+fun bannerFor(state: ConnectionState, connectingSinceMs: Long, nowMs: Long): StringResource? = when (state) {
+    is ConnectionState.Online -> null
+    is ConnectionState.Waiting, ConnectionState.Offline -> Res.string.main_offline
+    ConnectionState.Connecting -> if (nowMs - connectingSinceMs >= CONNECTING_GRACE_MS) Res.string.main_connecting else null
+}
+
+/** What the left pane shows. */
+sealed interface LeftPane {
+    data object Chats : LeftPane
+    data class NewChat(val model: NewChatModel) : LeftPane
+    data class NewGroup(val model: NewGroupModel) : LeftPane
+}
+
+/** Window widths: below [OVERLAY_BELOW] the right panel overlays the conversation; below [SINGLE_BELOW] one pane at a time. */
+val OVERLAY_BELOW = 900.dp
+val SINGLE_BELOW = 600.dp
+val LIST_WIDTH = 320.dp
+val PANEL_WIDTH = 320.dp
+
+/** The signed-in app (DSK2 Task 8). [scope] outlives the window's content (sends, drafts). */
+@Composable
+fun MainWindow(component: DesktopComponent, scope: CoroutineScope, onQuit: () -> Unit) {
+    val deps = remember(component) { mainDeps(component) }
+    MainContent(deps, scope, onQuit)
+}
+
+/**
+ * Three panes: the chat list (search on top), the conversation (or «Выберите чат») and the right panel (Task 10 fills
+ * [panel]). Ctrl+F search, Ctrl+K quick switcher, Esc closes the panel / goes back, Ctrl+Q quits. The window's focus
+ * is [AppVisibility]; the open conversation is the [ActiveConversation] while the window is focused.
+ */
+@Composable
+fun MainContent(
+    deps: MainDeps, scope: CoroutineScope, onQuit: () -> Unit,
+    focused: Boolean = LocalWindowInfo.current.isWindowFocused,
+    panel: @Composable (ConversationModel, onClose: () -> Unit) -> Unit = { m, close -> EmptyPanel(m, close) },
+) {
+    val listScope = rememberCoroutineScope()
+    val chats = remember(deps) { ChatListModel(deps.chats, listScope, deps.io) }
+    var left by remember { mutableStateOf<LeftPane>(LeftPane.Chats) }
+    var selected by remember { mutableStateOf<Long?>(null) }
+    var panelOpen by remember { mutableStateOf(false) }
+    var quick by remember { mutableStateOf(false) }
+    var searchFocusTick by remember { mutableIntStateOf(0) }
+    /** The window's last laid-out width class (the key handler reads it). */
+    var single by remember { mutableStateOf(false) }
+    val search = remember { FocusRequester() }
+    val conv = remember(selected) { selected?.let { ConversationModel(it, deps.store, scope, deps.active, deps.io) } }
+    DisposableEffect(conv) { onDispose { conv?.close() } }
+    LaunchedEffect(focused) { deps.visibility.visible = focused }
+    LaunchedEffect(conv, focused) { conv?.setVisible(focused) }
+
+    fun open(id: Long) { left = LeftPane.Chats; selected = id }
+    fun back(): Boolean {
+        when {
+            panelOpen -> panelOpen = false
+            left is LeftPane.NewGroup -> left = LeftPane.NewChat(NewChatModel(deps.groups.observeContacts(), deps.people, deps.io))
+            left is LeftPane.NewChat -> left = LeftPane.Chats
+            selected != null -> selected = null
+            else -> return false
+        }
+        return true
+    }
+    fun onKey(e: KeyEvent): Boolean {
+        if (e.type != KeyEventType.KeyDown) return false
+        val ctrl = e.isCtrlPressed || e.isMetaPressed
+        return when {
+            ctrl && e.key == Key.Q -> { onQuit(); true }
+            ctrl && e.key == Key.K -> { quick = true; true }
+            ctrl && e.key == Key.F -> { left = LeftPane.Chats; if (single) selected = null; searchFocusTick++; true }
+            e.key == Key.Escape -> back()
+            else -> false
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onPreviewKeyEvent(::onKey)
+        .testTag("main_window")) {
+        val singlePane = maxWidth < SINGLE_BELOW
+        SideEffect { single = singlePane }
+        val overlay = maxWidth < OVERLAY_BELOW
+        val leftPane: @Composable () -> Unit = {
+            when (val l = left) {
+                LeftPane.Chats -> ChatsPane(chats, selected, search, ::open,
+                    onNewChat = { left = LeftPane.NewChat(NewChatModel(deps.groups.observeContacts(), deps.people, deps.io)) },
+                    onToggleMute = { id, m -> scope.launch { runCatching { chats.setMuted(id, m) } } })
+                is LeftPane.NewChat -> NewChat(l.model, scope, onBack = { left = LeftPane.Chats }, onOpen = ::open,
+                    onNewGroup = { left = LeftPane.NewGroup(NewGroupModel(deps.groups, deps.io)) })
+                is LeftPane.NewGroup -> NewGroup(l.model, scope, onBack = { back() }, onCreated = ::open)
+            }
+        }
+        val middle: @Composable () -> Unit = {
+            if (conv != null) Conversation(conv, onBack = if (singlePane) ({ selected = null }) else null, panelOpen = panelOpen,
+                onTogglePanel = { panelOpen = !panelOpen })
+            else EmptyState(stringResource(Res.string.main_select_chat), stringResource(Res.string.main_select_chat_text))
+        }
+        if (singlePane) {
+            Box(Modifier.fillMaxSize()) { if (conv != null) middle() else leftPane() }
+        } else Row(Modifier.fillMaxSize()) {
+            Box(Modifier.width(LIST_WIDTH).fillMaxHeight().testTag("left_pane")) { leftPane() }
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Box(Modifier.weight(1f).fillMaxHeight()) { middle() }
+            if (panelOpen && conv != null && !overlay) {
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Box(Modifier.width(PANEL_WIDTH).fillMaxHeight().testTag("right_panel")) { panel(conv) { panelOpen = false } }
+            }
+        }
+        if (panelOpen && conv != null && overlay) {
+            Surface(shadowElevation = 8.dp, tonalElevation = 2.dp,
+                modifier = Modifier.align(Alignment.CenterEnd).widthIn(max = PANEL_WIDTH).fillMaxWidth().fillMaxHeight().testTag("right_panel")) {
+                panel(conv) { panelOpen = false }
+            }
+        }
+    }
+    LaunchedEffect(searchFocusTick) { if (searchFocusTick > 0) { delay(50); runCatching { search.requestFocus() } } }
+    if (quick) QuickSwitcher(chats, onDismiss = { quick = false }, onOpen = { quick = false; open(it) })
+}
+
+@Composable
+private fun ChatsPane(model: ChatListModel, selected: Long?, search: FocusRequester, onOpen: (Long) -> Unit,
+                      onNewChat: () -> Unit, onToggleMute: (Long, Boolean) -> Unit) {
+    val state by model.shown.collectAsState()
+    val query by model.query.collectAsState()
+    val names by model.names.collectAsState()
+    val me by model.me.collectAsState()
+    val connection by model.connection.collectAsState()
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = Dimens.topBarHeight).padding(start = Dimens.s16, end = Dimens.s4),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(Res.string.main_title), style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f).semantics { heading() })
+            IconButton(onClick = onNewChat, modifier = Modifier.testTag("new_chat")) {
+                Icon(Icons.Outlined.Edit, contentDescription = stringResource(Res.string.main_write))
+            }
+        }
+        ConnectionBanner(connection)
+        OutlinedTextField(query, model::onQuery, singleLine = true,
+            placeholder = { Text(stringResource(Res.string.main_search)) },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = if (query.isNotEmpty()) ({
+                IconButton(onClick = { model.onQuery("") }) { Icon(Icons.Outlined.Close, stringResource(Res.string.main_panel_close)) }
+            }) else null,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.s12, vertical = Dimens.s8).focusRequester(search)
+                .testTag("chat_search").onPreviewKeyEvent { e ->
+                    val first = (state as? ChatListState.Content)?.rows?.firstOrNull()
+                    if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && first != null) { onOpen(first.id); true } else false
+                })
+        ChatList(state, selected, me, names, onOpen, onToggleMute, Modifier.weight(1f), searching = query.isNotBlank())
+    }
+}
+
+@Composable
+private fun ConnectionBanner(state: ConnectionState) {
+    var since by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state is ConnectionState.Connecting) {
+        since = System.currentTimeMillis(); now = since
+        if (state is ConnectionState.Connecting) { delay(CONNECTING_GRACE_MS); now = System.currentTimeMillis() }
+    }
+    bannerFor(state, since, now)?.let { StatusBanner(stringResource(it)) }
+}
+
+/** Until Task 10: the panel's frame with the chat's title and a close button. */
+@Composable
+fun EmptyPanel(model: ConversationModel, onClose: () -> Unit) {
+    val ui by model.ui.collectAsState()
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = Dimens.topBarHeight).padding(start = Dimens.s16, end = Dimens.s4),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(conversationTitle(ui), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).semantics { heading() })
+            IconButton(onClick = onClose, modifier = Modifier.testTag("panel_close")) {
+                Icon(Icons.Outlined.Close, contentDescription = stringResource(Res.string.main_panel_close))
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** Ctrl+K: type to filter the chats, ↑/↓ to pick, Enter opens, Esc closes. */
+@Composable
+fun QuickSwitcher(model: ChatListModel, onDismiss: () -> Unit, onOpen: (Long) -> Unit) {
+    val state by model.state.collectAsState()
+    val names by model.names.collectAsState()
+    val me by model.me.collectAsState()
+    var query by remember { mutableStateOf("") }
+    var index by remember { mutableIntStateOf(0) }
+    val all = (state as? ChatListState.Content)?.rows.orEmpty()
+    val focus = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp,
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().testTag("quick_switcher")) {
+            Column(Modifier.padding(vertical = Dimens.s12)) {
+                Text(stringResource(Res.string.main_quick_title), style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = Dimens.s16))
+                val matches = filterRows(all, query).take(8)
+                OutlinedTextField(query, { query = it; index = 0 }, singleLine = true,
+                    placeholder = { Text(stringResource(Res.string.main_quick_hint)) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.s12, vertical = Dimens.s8).focusRequester(focus)
+                        .testTag("quick_query").onPreviewKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (e.key) {
+                                Key.Escape -> { onDismiss(); true }
+                                Key.Enter, Key.NumPadEnter -> { matches.getOrNull(index)?.let { onOpen(it.id) }; true }
+                                Key.DirectionDown -> { if (matches.isNotEmpty()) index = (index + 1) % matches.size; true }
+                                Key.DirectionUp -> { if (matches.isNotEmpty()) index = (index - 1 + matches.size) % matches.size; true }
+                                else -> false
+                            }
+                        })
+                if (matches.isEmpty()) Text(stringResource(Res.string.main_no_matches), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Dimens.s16, vertical = Dimens.s8))
+                LazyColumn {
+                    itemsIndexed(matches, key = { _, r -> r.id }) { i, r ->
+                        Row(Modifier.fillMaxWidth().background(if (i == index) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+                            .clickable { onOpen(r.id) }.padding(horizontal = Dimens.s16, vertical = Dimens.s8).testTag("quick_${r.id}"),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(chatTitle(r), r.seed, Dimens.avatarTopBar, family = r.family, news = r.news)
+                            Spacer(Modifier.width(Dimens.s12))
+                            Column(Modifier.weight(1f)) {
+                                Text(chatTitle(r), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(previewText(r, me, names), style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { delay(50); runCatching { focus.requestFocus() } }
+}

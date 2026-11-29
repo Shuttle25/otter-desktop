@@ -80,7 +80,7 @@ fun main() {
             }
             val scope = rememberCoroutineScope()
             val model = remember { AppModel(engine, scope) }
-            OtterTheme { AppRoot(model, scope) }
+            OtterTheme { AppRoot(model, scope, onQuit = ::exitApplication) }
         }
     }
     try { engine.stop() } catch (e: Exception) { log.log(Level.WARNING, "engine stop", e) }

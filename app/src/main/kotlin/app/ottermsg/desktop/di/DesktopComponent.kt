@@ -5,6 +5,7 @@ import app.ottermsg.core.data.account.SeedVault
 import app.ottermsg.core.data.backup.BackupManager
 import app.ottermsg.core.data.backup.Restorer
 import app.ottermsg.core.data.di.ApplicationScope
+import app.ottermsg.core.data.directory.DirectorySync
 import app.ottermsg.core.data.directory.PersonFinder
 import app.ottermsg.core.data.group.GroupStore
 import app.ottermsg.core.data.invite.InviteRepository
@@ -39,6 +40,8 @@ interface DesktopComponent {
     fun messages(): MessageRepository
     fun fileSender(): PickedFileSender
     fun personFinder(): PersonFinder
+    /** Task 8: `synced` keeps the no-chats state from flashing before the first directory sync. */
+    fun directorySync(): DirectorySync
     fun groups(): GroupStore
     fun registrar(): Registrar
     fun restorer(): Restorer

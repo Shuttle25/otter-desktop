@@ -14,12 +14,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import app.ottermsg.desktop.di.DesktopComponent
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.app_booting
-import app.ottermsg.desktop.res.main_signed_in
 import app.ottermsg.desktop.ui.keystate.KeyStoreLostScreen
+import app.ottermsg.desktop.ui.main.MainWindow
 import app.ottermsg.desktop.ui.keystate.KeyStoreUnavailableScreen
 import app.ottermsg.desktop.ui.keystate.StartPasswordScreen
 import app.ottermsg.desktop.ui.onboarding.OnboardingRoute
@@ -29,12 +28,12 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * The window's content: one screen per [AppState]. [scope] outlives the screens (registration, restore and unlocking
- * keep running when a screen changes). [main] renders the signed-in app (Task 8 replaces [MainPlaceholder]).
+ * keep running when a screen changes). [main] renders the signed-in app ([MainWindow]); [onQuit] is Ctrl+Q there.
  */
 @Composable
 fun AppRoot(
-    model: AppModel, scope: CoroutineScope,
-    main: @Composable (DesktopComponent, String) -> Unit = { _, user -> MainPlaceholder(user) },
+    model: AppModel, scope: CoroutineScope, onQuit: () -> Unit = {},
+    main: @Composable (DesktopComponent, String) -> Unit = { c, _ -> MainWindow(c, scope, onQuit) },
 ) {
     LaunchedEffect(model) { if (model.state.value == AppState.Booting) model.boot() }
     val state by model.state.collectAsState()
@@ -58,14 +57,5 @@ private fun Booting() {
             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             Text(stringResource(Res.string.app_booting), style = MaterialTheme.typography.bodyLarge)
         }
-    }
-}
-
-/** Until Task 8's main window: who is signed in. */
-@Composable
-fun MainPlaceholder(username: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(stringResource(Res.string.main_signed_in, username), style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.testTag("main_placeholder"))
     }
 }
