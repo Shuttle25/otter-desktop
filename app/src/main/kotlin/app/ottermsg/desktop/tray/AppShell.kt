@@ -21,6 +21,12 @@ class AppShell : NotificationSink {
     @Volatile var target: NotificationSink = NotificationSink.NONE
     val opener = ChatOpener()
     val unread = MutableStateFlow(0)
+    /**
+     * False while the window is hidden in the tray. Set by Main.kt before the window hides: a hidden window composes no
+     * frames, so its effects can't notice; what must react (the open chat stops counting as read, the app becomes
+     * «away» for notifications and the app lock) collects this instead.
+     */
+    val shown = MutableStateFlow(true)
 
     override fun show(key: Long, title: String, body: String) = target.show(key, title, body)
     override fun close(key: Long) = target.close(key)

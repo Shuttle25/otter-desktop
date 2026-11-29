@@ -81,6 +81,9 @@ class FreedesktopNotifications(
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start()
                 monitorProcess = p
                 if (closed) { p.destroy(); return@Thread }
+                // the monitor never ends by itself: it goes with the JVM (a crash or SIGTERM too; after a SIGKILL it
+                // dies of SIGPIPE at the next notification signal on the bus)
+                runCatching { Runtime.getRuntime().addShutdownHook(Thread { p.destroy() }) }
                 p.inputStream.bufferedReader().useLines { lines -> lines.forEach { runCatching { onSignal(it) } } }
             } catch (e: Exception) { log.warning("notification clicks not available: ${e.javaClass.simpleName}") }
         }, "otter-notify-monitor")
@@ -114,7 +117,7 @@ class FreedesktopNotifications(
         fun notifyArgs(appName: String, replaces: Long, icon: String, title: String, body: String): List<String> = listOf(
             GDBUS, "call", "--session", "--dest", DEST, "--object-path", PATH, "--method", "$DEST.Notify",
             gvString(appName), replaces.toString(), gvString(icon), gvString(title), gvString(markupEscape(body)),
-            "['default', 'Open']", "{'category': <'im.received'>}", "-1",
+            "['default', 'Open']", "{'category': <'im.received'>}", "int32 -1", // a bare -1 would read as an option
         )
 
         fun closeArgs(id: Long) = listOf(GDBUS, "call", "--session", "--dest", DEST, "--object-path", PATH,

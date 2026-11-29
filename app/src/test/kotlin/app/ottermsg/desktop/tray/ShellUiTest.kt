@@ -51,6 +51,19 @@ class ShellUiTest {
         assertNull(opener.pending.value)
     }
 
+    @Test fun hidingInTheTrayMakesTheAppAwayAndShowingItBringsItBack() = runComposeUiTest {
+        val shown = MutableStateFlow(true)
+        val d = deps()
+        val opener = ChatOpener().apply { request(1) }
+        setContent { OtterTheme(ThemeMode.LIGHT) { MainContent(d, CoroutineScope(SupervisorJob()), onQuit = {}, focused = true, opener = opener, shown = shown) } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("conversation_title")).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 5_000) { d.visibility.visible }
+        shown.value = false
+        waitUntil(timeoutMillis = 5_000) { !d.visibility.visible }
+        shown.value = true
+        waitUntil(timeoutMillis = 5_000) { d.visibility.visible }
+    }
+
     private class FakeAutostart(override val available: Boolean) : Autostart {
         var on = false
         val writes = mutableListOf<Boolean>()

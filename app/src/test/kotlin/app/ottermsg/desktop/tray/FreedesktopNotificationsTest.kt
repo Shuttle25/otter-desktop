@@ -10,7 +10,7 @@ class FreedesktopNotificationsTest {
     private var nextId = 41L
     private val runner = CommandRunner { args ->
         synchronized(calls) { calls += args }
-        if (args.last() == "-1") "(uint32 ${++nextId},)\n" else "()\n"
+        if (args.last() == "int32 -1") "(uint32 ${++nextId},)\n" else "()\n"
     }
     private val clicked = mutableListOf<Long>()
     private val n = FreedesktopNotifications("Otter", "/c/otter.png", onClick = { clicked += it }, runner = runner, monitor = false)
@@ -31,7 +31,7 @@ class FreedesktopNotificationsTest {
         n.drain()
         assertEquals(listOf("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
             "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
-            "'Otter'", "0", "'/c/otter.png'", "'Анна'", "'Привет'", "['default', 'Open']", "{'category': <'im.received'>}", "-1"), calls[0])
+            "'Otter'", "0", "'/c/otter.png'", "'Анна'", "'Привет'", "['default', 'Open']", "{'category': <'im.received'>}", "int32 -1"), calls[0])
         n.show(7, "Анна", "Привет\nЕщё")
         n.drain()
         assertEquals("42", calls[1][10]) // replaces_id = the first one's id

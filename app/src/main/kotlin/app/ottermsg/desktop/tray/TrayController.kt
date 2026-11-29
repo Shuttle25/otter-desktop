@@ -109,8 +109,12 @@ class TrayController(
         icon.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) { if (e.button == MouseEvent.BUTTON1 && e.clickCount == 1) onToggle() }
         })
-        // Windows: a click on the balloon (also a double click on the icon) is an action
-        icon.addActionListener { balloonChat?.let { balloonChat = null; onOpenChat(it) } ?: onOpen() }
+        // a click on the balloon is an action; so is a double click on the icon (Windows) and, on Linux, every left
+        // click (already a toggle above: showing here would undo the hide)
+        icon.addActionListener {
+            val chat = balloonChat
+            if (chat != null) { balloonChat = null; onOpenChat(chat) } else if (WINDOWS) onOpen()
+        }
         tray.add(icon)
     }
 
@@ -131,6 +135,7 @@ class TrayController(
 
     companion object {
         private val log = Logger.getLogger("TrayController")
+        private val WINDOWS = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
 
         /** Whether this desktop shows tray icons (false on GNOME without the AppIndicator extension). */
         fun supported(): Boolean = runCatching { SystemTray.isSupported() }.getOrElse { log.warning("tray: ${it.javaClass.simpleName}"); false }

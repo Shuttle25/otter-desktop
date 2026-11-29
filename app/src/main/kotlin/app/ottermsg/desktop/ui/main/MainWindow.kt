@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import java.awt.KeyboardFocusManager
 import java.beans.PropertyChangeListener
 import androidx.compose.runtime.SideEffect
@@ -183,8 +184,11 @@ fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit, p
     }
     DisposableEffect(lock) { onDispose { lock.close() } }
     val focused = rememberAppFocused()
+    val focusedNow by rememberUpdatedState(focused)
+    // D155: hidden in the tray = away (the lock's timeout runs), at once and without a frame
+    if (shell != null) LaunchedEffect(lock, shell) { shell.shown.collect { lock.setVisible(it && focusedNow) } }
     LockGate(lock, focused, onQuit) { onLock ->
-        MainContent(deps, work.scope, onQuit, focused = focused, work = work, onLock = onLock, opener = shell?.opener)
+        MainContent(deps, work.scope, onQuit, focused = focused, work = work, onLock = onLock, opener = shell?.opener, shown = shell?.shown)
     }
 }
 
@@ -221,6 +225,9 @@ class WindowKeys {
 /** The main window's [WindowKeys]; null (tests) = the shortcuts sit on [MainContent]'s root instead. */
 val LocalWindowKeys = staticCompositionLocalOf<WindowKeys?> { null }
 
+/** D155: false while the main window is hidden in the tray (the chats are then unseen, whatever the focus says). */
+val LocalWindowShown = compositionLocalOf { true }
+
 /** Gaps shorter than this between two of the app's windows being active (main window → a dialog) don't count. */
 const val FOCUS_GAP_MS = 250L
 
@@ -242,7 +249,7 @@ fun rememberAppFocused(): Boolean {
         if (!active) delay(FOCUS_GAP_MS)
         focused = active
     }
-    return focused
+    return focused && LocalWindowShown.current
 }
 
 /**
@@ -260,6 +267,8 @@ fun MainContent(
     onLock: (() -> Unit)? = null,
     /** D155: a clicked notification's chat. */
     opener: ChatOpener? = null,
+    /** D155: false while the window is hidden in the tray ([AppShell.shown]). */
+    shown: StateFlow<Boolean>? = null,
 ) {
     val quit by rememberUpdatedState(onQuit)
     val listScope = rememberCoroutineScope()
@@ -298,6 +307,11 @@ fun MainContent(
     LaunchedEffect(settings) { settings?.page?.collect { memory?.page = it } }
     LaunchedEffect(focused) { deps.visibility.visible = focused }
     LaunchedEffect(conv, focused) { conv?.setVisible(focused) }
+    // a hidden window composes no frames: the effects above won't run, so the tray's hide is followed here
+    val focusedNow by rememberUpdatedState(focused)
+    LaunchedEffect(conv, shown) {
+        shown?.collect { s -> val v = s && focusedNow; deps.visibility.visible = v; conv?.setVisible(v) }
+    }
     LaunchedEffect(settings, focused) { if (!focused) settings?.onHidden() }
     val lock by rememberUpdatedState(onLock)
 

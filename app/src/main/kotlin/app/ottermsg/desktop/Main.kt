@@ -24,6 +24,7 @@ import app.ottermsg.desktop.prefs.Languages
 import app.ottermsg.desktop.ui.HostEngine
 import app.ottermsg.desktop.ui.main.AppWork
 import app.ottermsg.desktop.ui.main.LocalWindowKeys
+import app.ottermsg.desktop.ui.main.LocalWindowShown
 import app.ottermsg.desktop.ui.main.WindowKeys
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -158,13 +159,14 @@ fun main() {
     application(exitProcessOnExit = false) {
         val state: WindowState = rememberWindowState(size = DpSize(1100.dp, 720.dp))
         var visible by remember { mutableStateOf(true) }
+        fun hide() { shell.shown.value = false; visible = false }
         val unread by shell.unread.collectAsState()
-        val tray = rememberTray(shell, onToggle = { if (visible) visible = false else showNow.tryEmit(Unit) },
+        val tray = rememberTray(shell, onToggle = { if (visible) hide() else showNow.tryEmit(Unit) },
             onOpen = { showNow.tryEmit(Unit) }, onQuit = ::exitApplication)
         LaunchedEffect(tray, unread) { tray?.setUnread(unread) }
         Window(onCloseRequest = {
             when (closeAction(tray != null)) {
-                CloseAction.HIDE -> visible = false // Otter keeps running (connected) in the tray
+                CloseAction.HIDE -> hide() // Otter keeps running (connected) in the tray
                 CloseAction.QUIT -> exitApplication()
             }
         }, state = state, visible = visible, title = TrayBadge.windowTitle(unread), icon = windowIcon,
@@ -173,6 +175,7 @@ fun main() {
             LaunchedEffect(instance) {
                 merge(instance.showRequests, showNow).collect {
                     visible = true
+                    shell.shown.value = true
                     state.isMinimized = false
                     window.isVisible = true
                     if (window.extendedState and Frame.ICONIFIED != 0) window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
@@ -183,7 +186,7 @@ fun main() {
             val model = remember { AppModel(engine, scope) }
             val language by prefs.language.collectAsState()
             val theme by prefs.theme.collectAsState()
-            CompositionLocalProvider(LocalWindowKeys provides windowKeys) {
+            CompositionLocalProvider(LocalWindowKeys provides windowKeys, LocalWindowShown provides visible) {
                 ProvideLanguage(language) {
                     OtterTheme(theme) { AppRoot(model, scope, onQuit = ::exitApplication, work = work, prefs = prefs, shell = shell) }
                 }
