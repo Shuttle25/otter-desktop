@@ -492,17 +492,22 @@ class ConversationModel(
     val highlight: StateFlow<Long?> = _highlight
     private var highlightJob: Job? = null
 
-    /** Scrolls the conversation to message [localId] and highlights it for [HIGHLIGHT_MS] once it is there. */
+    /**
+     * Scrolls the conversation to message [localId]; the list highlights it for [HIGHLIGHT_MS] once there ([jumpDone]).
+     * A message that never shows up (deleted, not loaded) drops the request after [HIGHLIGHT_MS], so it can't fire later.
+     */
     fun showInChat(localId: Long) {
         highlightJob?.cancel()
-        _highlight.value = localId
+        _highlight.value = null
         _jumpTo.value = localId
+        highlightJob = scope.launch { delay(HIGHLIGHT_MS); if (_jumpTo.value == localId) _jumpTo.value = null }
     }
 
-    /** The list scrolled to [localId]: the highlight fades after [HIGHLIGHT_MS]. */
+    /** The list scrolled to [localId]: highlighted now, the highlight fades after [HIGHLIGHT_MS]. */
     fun jumpDone(localId: Long) {
         if (_jumpTo.value != localId) return
         _jumpTo.value = null
+        _highlight.value = localId
         highlightJob?.cancel()
         highlightJob = scope.launch { delay(HIGHLIGHT_MS); if (_highlight.value == localId) _highlight.value = null }
     }

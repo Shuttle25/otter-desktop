@@ -188,7 +188,10 @@ class PanelModel(
     }.stateIn(scope, SharingStarted.Eagerly, GroupInfoUi())
 
     private val _error = MutableStateFlow(false)
-    /** The last group change was refused (e.g. rights changed meanwhile): «Не получилось…». */
+    /**
+     * The last group change was refused (e.g. rights changed meanwhile): «Не получилось…». It lives in this model, so a
+     * refusal that arrives after the panel closed is not shown when the panel is opened again.
+     */
     val error: StateFlow<Boolean> = _error
 
     private val _leave = MutableStateFlow<LeaveStep?>(null)
@@ -255,8 +258,12 @@ class PanelModel(
     private var picked: Set<List<Byte>> = emptySet()
     private var catalogJob: Job? = null
 
+    /** Bumped by every [startAdding]: a finished add closes only the dialog it was started from. */
+    private var addGen = 0
+
     fun startAdding() {
         if (!group.value.canManage) return
+        addGen++
         picked = emptySet()
         _adding.value = AddMembersUi()
         catalogJob?.cancel()
@@ -283,16 +290,17 @@ class PanelModel(
     fun confirmAdd() {
         val a = _adding.value ?: return
         if (!a.canAdd) return
+        val gid = group.value.groupId.takeIf { it.isNotEmpty() } ?: return
         val users = picked.map { it.toByteArray() }
         _adding.value = a.copy(busy = true)
-        val gid = group.value.groupId
+        val gen = addGen
         serial {
             try {
                 withContext(io) { groups.addMembers(gid, users) }
                 _error.value = false
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 log.warning("members not added: ${e.javaClass.simpleName}"); _error.value = true
-            } finally { closeAdding() }
+            } finally { if (addGen == gen && _adding.value?.busy == true) closeAdding() }
         }
     }
 

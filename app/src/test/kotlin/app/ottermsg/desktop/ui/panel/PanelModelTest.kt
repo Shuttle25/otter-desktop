@@ -220,4 +220,41 @@ class PanelModelTest {
         assertNull(Browser.browsable("https:///nohost"))
         assertNull(Browser.browsable("not a url"))
     }
+
+    @Test fun groupWritesRunOneAfterAnotherInTapOrder() {
+        val groups = RecordingGroups().apply { setAdminDelayMs = 300 }
+        val m = model(groupStore(admins = setOf(ME, BORIS)), groups) // another admin: leaving needs only the confirmation
+        val g = until(read = { m.group.value }) { it.loaded && it.members.isNotEmpty() }
+        m.perform(MemberAction.MAKE_ADMIN, g.members.first { it.name == "Anna" }) // slow
+        m.askLeave(); m.confirmLeave() // made while the first is still being written
+        until(read = { groups.spans.toList() }) { it.size == 4 }
+        assertEquals(listOf("start admin", "end admin", "start leave", "end leave"), groups.spans.toList())
+        assertEquals(listOf("admin anna true", "leave"), groups.calls)
+    }
+
+    @Test fun aFinishedAddClosesOnlyItsOwnDialog() {
+        val groups = RecordingGroups()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : app.ottermsg.core.data.group.GroupStore by groups {
+            override suspend fun addMembers(groupId: ByteArray, users: List<ByteArray>) { gate.await(); groups.addMembers(groupId, users) }
+        }
+        val m = PanelModel(1, groupStore(admins = setOf(ME)), slow, FakeShared(), PanelMedia(), scope, io = Dispatchers.Unconfined,
+            work = AppWork(scope), zone = ZoneOffset.UTC, locale = Locale.ENGLISH, clock = { 0L })
+        until(read = { m.group.value }) { it.loaded && it.members.isNotEmpty() }
+        m.startAdding()
+        until(read = { m.adding.value }) { it?.contacts?.isNotEmpty() == true }
+        m.toggleAdd(VERA); m.confirmAdd()
+        m.closeAdding(); m.startAdding() // a new dialog while the first add is still being written
+        until(read = { m.adding.value }) { it?.contacts?.isNotEmpty() == true }
+        gate.complete(Unit)
+        until(read = { groups.calls.toList() }) { it == listOf("add vera") }
+        Thread.sleep(100)
+        assertTrue(m.adding.value != null) // the newer dialog stays open
+    }
+
+    @Test fun addWithoutAGroupDoesNothing() {
+        val m = model() // a 1:1 chat: no group id
+        m.confirmAdd()
+        assertNull(m.adding.value)
+    }
 }

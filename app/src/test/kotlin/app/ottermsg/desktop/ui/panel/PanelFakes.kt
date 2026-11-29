@@ -96,8 +96,14 @@ class RecordingGroups(private val contacts: List<ContactEntity> = listOf(contact
     override suspend fun addMembers(groupId: ByteArray, users: List<ByteArray>) = rec("add " + users.joinToString(",") { name(it) })
     override suspend fun removeMember(groupId: ByteArray, user: ByteArray) = rec("remove ${name(user)}")
     override suspend fun rename(groupId: ByteArray, name: String) = rec("rename $name")
-    override suspend fun setAdmin(groupId: ByteArray, user: ByteArray, admin: Boolean) = rec("admin ${name(user)} $admin")
-    override suspend fun leave(groupId: ByteArray) = rec("leave")
+    /** setAdmin takes this long (a slow signature + outbox write). */
+    var setAdminDelayMs = 0L
+    /** Start/end of every setAdmin and leave, to check that writes never overlap. */
+    val spans = java.util.Collections.synchronizedList(mutableListOf<String>())
+    override suspend fun setAdmin(groupId: ByteArray, user: ByteArray, admin: Boolean) {
+        spans += "start admin"; kotlinx.coroutines.delay(setAdminDelayMs); rec("admin ${name(user)} $admin"); spans += "end admin"
+    }
+    override suspend fun leave(groupId: ByteArray) { spans += "start leave"; rec("leave"); spans += "end leave" }
     override suspend fun conversationOf(groupId: ByteArray): Long? = 1
     override fun observeContacts(): Flow<List<ContactEntity>> = MutableStateFlow(contacts).map { it }
     override suspend fun myId(): ByteArray = ME
