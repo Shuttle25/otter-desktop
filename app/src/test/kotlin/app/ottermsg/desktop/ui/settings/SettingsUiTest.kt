@@ -36,6 +36,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.stringResource
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -140,6 +141,41 @@ class SettingsUiTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodes(androidx.compose.ui.test.hasText("Настройки")).fetchSemanticsNodes().isNotEmpty() }
         lang = Language.EN
         waitUntil(timeoutMillis = 5_000) { onAllNodes(androidx.compose.ui.test.hasText("Settings")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun settingsOverAnOpenChatMakeItUnseenAndTheLockClosesIt() = runComposeUiTest {
+        val t = TestLock(now = System.currentTimeMillis())
+        runBlocking { t.lock.init(); t.lock.enable("2468".toCharArray(), biometric = false) }
+        val scope = CoroutineScope(SupervisorJob())
+        val lock = LockModel(t.lock, scope, io = Dispatchers.Unconfined)
+        val active = app.ottermsg.core.data.push.ActiveConversation()
+        val src = FakeChatSource(kotlinx.coroutines.flow.MutableStateFlow(listOf(app.ottermsg.desktop.ui.main.summary(1, "Anna", System.currentTimeMillis()))))
+        val d = MainDeps(src, FakeConversationStore(), FakePersonFinder(), FakeGroupStore(), active = active, io = Dispatchers.Unconfined,
+            settings = settingsDeps(t))
+        setContent {
+            OtterTheme(ThemeMode.LIGHT) {
+                LockGate(lock, focused = true, onQuit = {}) { onLock -> MainContent(d, scope, onQuit = {}, focused = true, onLock = onLock) }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("chat_row_1")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("chat_row_1").performClick()
+        waitUntil(timeoutMillis = 5_000) { active.id == 1L }
+        onNodeWithTag("open_settings").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("settings_root")).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 5_000) { active.id == null } // covered by Settings: not read, notified
+        onNodeWithTag("chat_search").performClick()
+        onNodeWithTag("chat_search").performKeyInput { pressKey(Key.Escape) }
+        waitUntil(timeoutMillis = 5_000) { active.id == 1L } // back on screen
+
+        onNodeWithTag("chat_search").performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.L) } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("lock_screen")).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(timeoutMillis = 5_000) { active.id == null }
+        "2468".forEach { onNodeWithTag("pin_$it").performClick() }
+        onNodeWithTag("pin_ok").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("main_window")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(onAllNodes(hasTestTag("conversation_title")).fetchSemanticsNodes().isEmpty()) // the chat was closed
+        assertEquals(null, active.id)
+        lock.close()
     }
 
     private fun digitKey(c: Char): Key = when (c) {

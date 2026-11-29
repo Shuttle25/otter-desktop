@@ -54,6 +54,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import java.awt.FileDialog
+import androidx.compose.runtime.staticCompositionLocalOf
+import app.ottermsg.desktop.platform.NativeDialogs
 import java.awt.Frame
 import java.awt.Image as AwtImage
 import java.awt.Toolkit
@@ -68,6 +70,7 @@ import java.nio.file.Path
 @Composable
 fun AttachButton(onPhoto: (File) -> Unit, onFile: (Path) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val locked = LocalLocked.current
     val photoTitle = stringResource(Res.string.attach_pick_photo)
     val fileTitle = stringResource(Res.string.attach_pick_file)
     Box {
@@ -76,14 +79,23 @@ fun AttachButton(onPhoto: (File) -> Unit, onFile: (Path) -> Unit) {
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text(stringResource(Res.string.attach_photo)) }, leadingIcon = { Icon(Icons.Outlined.Image, null) },
-                onClick = { open = false; chooseFile(photoTitle, images = true)?.let(onPhoto) }, modifier = Modifier.testTag("attach_photo"))
+                onClick = { open = false; pickUnlessLocked({ chooseFile(photoTitle, images = true) }, locked)?.let(onPhoto) }, modifier = Modifier.testTag("attach_photo"))
             DropdownMenuItem(text = { Text(stringResource(Res.string.attach_file)) }, leadingIcon = { Icon(Icons.Outlined.Description, null) },
-                onClick = { open = false; chooseFile(fileTitle, images = false)?.let { onFile(it.toPath()) } }, modifier = Modifier.testTag("attach_file"))
+                onClick = { open = false; pickUnlessLocked({ chooseFile(fileTitle, images = false) }, locked)?.let { onFile(it.toPath()) } }, modifier = Modifier.testTag("attach_file"))
         }
     }
 }
 
 private val windows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
+/** True while the app lock is closed (LockGate provides it): a file chosen meanwhile is dropped. */
+val LocalLocked = staticCompositionLocalOf<() -> Boolean> { { false } }
+
+/**
+ * Shows a native picker as a [NativeDialogs] dialog (the app stays «here» while it is open); the chosen file is dropped
+ * when the app locked meanwhile (its conversation is gone).
+ */
+fun <T : Any> pickUnlessLocked(pick: () -> T?, locked: () -> Boolean): T? = NativeDialogs.showing(pick)?.takeUnless { locked() }
 
 /** AWT's native file dialog (modal; returns once closed); [images] limits it to the photo types. */
 fun chooseFile(title: String, images: Boolean): File? {

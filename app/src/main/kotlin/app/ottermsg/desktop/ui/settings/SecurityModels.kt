@@ -13,6 +13,7 @@ import app.ottermsg.desktop.ui.lock.PinInput
 import app.ottermsg.desktop.ui.main.AppWork
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -88,15 +89,18 @@ class AppLockSettingsModel(
                 f.fill('\u0000')
                 if (step == Step.REPEAT_PIN) {
                     _ui.update { it.copy(step = Step.MAIN, mismatch = false, message = null) }
-                    work.launch { try { withContext(io) { lock.enable(p, biometric = false) } } finally { p.fill('\u0000') } }
+                    work.launch {
+                        val ok = try { runCatching { withContext(io) { lock.enable(p, biometric = false) } }.isSuccess } finally { p.fill('\u0000') }
+                        if (!ok) { log.warning("app lock not turned on"); _ui.update { it.copy(message = Res.string.lock_save_failed) } }
+                    }
                 } else {
                     val o = old
                     old = null
                     _ui.update { it.copy(step = Step.MAIN, mismatch = false) }
                     if (o == null) { p.fill('\u0000'); return }
                     work.launch {
-                        val r = try { withContext(io) { lock.changePin(o, p) } } finally { o.fill('\u0000'); p.fill('\u0000') }
-                        if (r == PinResult.Ok) _ui.update { it.copy(message = Res.string.lock_changed) }
+                        val r = try { runCatching { withContext(io) { lock.changePin(o, p) } }.getOrNull() } finally { o.fill('\u0000'); p.fill('\u0000') }
+                        _ui.update { it.copy(message = changeMessage(r)) }
                     }
                 }
             }
@@ -111,7 +115,11 @@ class AppLockSettingsModel(
             if (_ui.value.step != step) return@submit
             if (step == Step.CHECK_FOR_DISABLE) {
                 _ui.update { it.copy(step = Step.MAIN, message = null) }
-                work.launch { withContext(io) { lock.disable() } }
+                work.launch {
+                    runCatching { withContext(io) { lock.disable() } }.onFailure {
+                        log.warning("app lock not turned off"); _ui.update { s -> s.copy(message = Res.string.lock_save_failed) }
+                    }
+                }
             } else {
                 old?.fill('\u0000'); old = pin.copyOf()
                 _ui.update { it.copy(step = Step.CHANGE_NEW, mismatch = false) }
@@ -138,6 +146,17 @@ class AppLockSettingsModel(
     }
 
     private fun wipeFirst() { first?.fill('\u0000'); first = null }
+
+    companion object {
+        private val log = Logger.getLogger("AppLockSettings")
+
+        /** «PIN изменён», or why not: the current PIN was refused meanwhile (another try, a wait) or the write failed. */
+        fun changeMessage(r: PinResult?): StringResource = when (r) {
+            PinResult.Ok -> Res.string.lock_changed
+            is PinResult.Wrong, is PinResult.Wait -> Res.string.lock_change_refused
+            null -> Res.string.lock_save_failed
+        }
+    }
 }
 
 /**
@@ -237,6 +256,9 @@ class RecoveryPhraseModel(
     private val _ui = MutableStateFlow(initial())
     val ui: StateFlow<Ui> = _ui
     val checker = PinChecker({ lock.checkPin(it) }, scope, io, now)
+    /** Bumped by [hide]: a reveal still loading the seed from before it never shows. */
+    @Volatile private var generation = 0
+    private var revealJob: Job? = null
 
     private fun initial(): Ui = if (lock.enabled.value) Ui.Pin else Ui.Confirm
 
@@ -248,17 +270,18 @@ class RecoveryPhraseModel(
         checker.submit { reveal() }
     }
 
-    fun hide() { checker.reset(); _ui.value = initial() }
+    fun hide() { generation++; revealJob?.cancel(); revealJob = null; checker.reset(); _ui.value = initial() }
 
     private fun reveal() {
-        scope.launch {
+        val g = generation
+        revealJob = scope.launch {
             val words = try {
                 val s = withContext(io) { seed() }
                 try { Bip39.toMnemonic(s) } finally { s.fill(0) }
             } catch (e: Exception) {
                 log.warning("recovery phrase: ${e.javaClass.simpleName}"); return@launch
             }
-            _ui.value = Ui.Shown(words)
+            if (g == generation) _ui.value = Ui.Shown(words)
         }
     }
 

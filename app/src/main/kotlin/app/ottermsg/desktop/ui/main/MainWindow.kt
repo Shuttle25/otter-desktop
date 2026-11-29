@@ -92,6 +92,8 @@ import app.ottermsg.desktop.ui.settings.SettingsModel
 import app.ottermsg.desktop.ui.settings.SettingsPage
 import app.ottermsg.desktop.ui.settings.SettingsPane
 import app.ottermsg.desktop.ui.LocalSettingsMemory
+import app.ottermsg.desktop.ui.SettingsMemory
+import app.ottermsg.desktop.platform.NativeDialogs
 import app.ottermsg.desktop.ui.settings.settingsDeps
 import app.ottermsg.desktop.ui.theme.ThemeMode
 import app.ottermsg.desktop.res.Res
@@ -176,13 +178,11 @@ fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit, p
     val lockScope = rememberCoroutineScope()
     val memory = LocalSettingsMemory.current
     val lock = remember(component) {
-        LockModel(component.appLock(), lockScope, onLocked = {
-            memory?.page = null // Settings do not reopen behind the lock
-            (deps.media as? EngineMedia)?.pictures?.clear()
-            OpenFiles.clear()
-        }, lockAfterMs = LockModel.testTimeout())
+        LockModel(component.appLock(), lockScope, onLocked = { dropOnLock(deps.media, memory) }, lockAfterMs = LockModel.testTimeout())
     }
     DisposableEffect(lock) { onDispose { lock.close() } }
+    // a language change rebuilds this window (new deps): the old decoded pictures go with it
+    DisposableEffect(deps) { onDispose { deps.media.clearDecoded() } }
     val focused = rememberAppFocused()
     val focusedNow by rememberUpdatedState(focused)
     // D155: hidden in the tray = away (the lock's timeout runs), at once and without a frame
@@ -222,6 +222,16 @@ class WindowKeys {
     fun onKey(e: KeyEvent): Boolean = key?.invoke(e) ?: false
 }
 
+/**
+ * On lock (the chats are no longer composed, so the open chat closes with them): Settings do not reopen behind the
+ * lock, the decoded pictures and the decrypted open-file copies go.
+ */
+fun dropOnLock(media: ConversationMedia, memory: SettingsMemory?, openFiles: () -> Unit = OpenFiles::clear) {
+    memory?.page = null
+    media.clearDecoded()
+    openFiles()
+}
+
 /** The main window's [WindowKeys]; null (tests) = the shortcuts sit on [MainContent]'s root instead. */
 val LocalWindowKeys = staticCompositionLocalOf<WindowKeys?> { null }
 
@@ -244,10 +254,13 @@ fun rememberAppFocused(): Boolean {
         kfm.addPropertyChangeListener("activeWindow", l)
         onDispose { kfm.removePropertyChangeListener("activeWindow", l) }
     }
-    var focused by remember { mutableStateOf(active) }
-    LaunchedEffect(active) {
-        if (!active) delay(FOCUS_GAP_MS)
-        focused = active
+    // a native dialog (the file picker) leaves the app without an active window on GTK: still here
+    val native by NativeDialogs.open.collectAsState()
+    val here = active || native
+    var focused by remember { mutableStateOf(here) }
+    LaunchedEffect(here) {
+        if (!here) delay(FOCUS_GAP_MS)
+        focused = here
     }
     return focused && LocalWindowShown.current
 }
@@ -306,11 +319,14 @@ fun MainContent(
     }
     LaunchedEffect(settings) { settings?.page?.collect { memory?.page = it } }
     LaunchedEffect(focused) { deps.visibility.visible = focused }
-    LaunchedEffect(conv, focused) { conv?.setVisible(focused) }
+    // the open chat is seen only while it is on screen: Settings in its place cover it (not read, notified)
+    val chatSeen = focused && settings == null
+    LaunchedEffect(conv, chatSeen) { conv?.setVisible(chatSeen) }
     // a hidden window composes no frames: the effects above won't run, so the tray's hide is followed here
     val focusedNow by rememberUpdatedState(focused)
+    val chatSeenNow by rememberUpdatedState(chatSeen)
     LaunchedEffect(conv, shown) {
-        shown?.collect { s -> val v = s && focusedNow; deps.visibility.visible = v; conv?.setVisible(v) }
+        shown?.collect { s -> deps.visibility.visible = s && focusedNow; conv?.setVisible(s && chatSeenNow) }
     }
     LaunchedEffect(settings, focused) { if (!focused) settings?.onHidden() }
     val lock by rememberUpdatedState(onLock)

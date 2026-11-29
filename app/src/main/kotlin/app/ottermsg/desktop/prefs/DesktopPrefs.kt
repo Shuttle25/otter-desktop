@@ -9,6 +9,7 @@ import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.Locale
 import java.util.Properties
 import java.util.logging.Logger
@@ -65,6 +66,8 @@ class DesktopPrefs(private val file: File?) {
             f.parentFile?.mkdirs()
             val tmp = File(f.parentFile, f.name + ".tmp")
             tmp.outputStream().use { p.store(it, null) }
+            if (tmp.toPath().fileSystem.supportedFileAttributeViews().contains("posix"))
+                Files.setPosixFilePermissions(tmp.toPath(), PosixFilePermissions.fromString("rw-------"))
             try {
                 Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             } catch (_: AtomicMoveNotSupportedException) {
@@ -94,6 +97,10 @@ object Languages {
 
     fun localeOf(l: Language): Locale = l.tag?.let { Locale.forLanguageTag(it) } ?: system
 
+    /**
+     * Sets the JVM's default locale for every category on purpose: the texts, and also dates, times and numbers
+     * (DateTimeFormatter, String.format) follow the chosen language, as they would with the system's own.
+     */
     fun apply(l: Language) { Locale.setDefault(localeOf(l)) }
 }
 

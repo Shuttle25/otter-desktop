@@ -29,6 +29,7 @@ class EngineMedia(
     /** Decoded pictures (memory only; Task 11 may clear them on lock). */
     val pictures = PhotoPictures(photosEngine::openPhoto)
 
+    override fun clearDecoded() = pictures.clear()
     override fun photos(conversationId: Long): Flow<Map<Long, AttachmentEntity>> = photosEngine.observe(conversationId)
     override fun files(conversationId: Long): Flow<Map<Long, FileUi>> = transfers.observeFiles(conversationId)
     override suspend fun downloadPhoto(localId: Long) = withContext(Dispatchers.IO) { photosEngine.download(localId) }

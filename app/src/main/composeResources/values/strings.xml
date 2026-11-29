@@ -412,6 +412,8 @@
     <string name="lock_wait">Try again in %1$s</string>
     <string name="lock_title">Enter PIN</string>
     <string name="lock_forgot">Forgot the PIN? Otter can only be set up again on this computer and restored from the backup.</string>
+    <string name="lock_change_refused">The PIN was not changed: the current PIN was not accepted. Try again.</string>
+    <string name="lock_save_failed">Could not save. Try again.</string>
     <string name="lock_now">Lock</string>
     <string name="lock_now_hint">Lock (Ctrl+L)</string>
     <string name="pin_entered">%1$d of %2$d entered</string>

@@ -1,6 +1,7 @@
 package app.ottermsg.desktop.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -72,13 +73,11 @@ fun AppLockPage(model: AppLockSettingsModel, onBack: () -> Unit) {
                     PinCheckEntry(stringResource(Res.string.lock_current_pin), model.checker, model::submitCheck)
                 }
             AppLockSettingsModel.Step.MAIN -> if (!ui.enabled) PageBody {
+                LockMessage(ui.message)
                 Text(stringResource(Res.string.lock_explain), style = MaterialTheme.typography.bodyLarge)
                 PrimaryButton(stringResource(Res.string.lock_enable), model::turnOn, modifier = Modifier.testTag("lock_enable"))
             } else {
-                ui.message?.let {
-                    Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8).semantics { liveRegion = LiveRegionMode.Polite })
-                }
+                Box(Modifier.padding(horizontal = Dimens.screenGutter)) { LockMessage(ui.message) }
                 Section(stringResource(Res.string.lock_timeout))
                 AppLock.TIMEOUTS_MS.forEach { ms ->
                     RadioRow(stringResource(timeoutLabel(ms)), ui.timeoutMs == ms, { model.setTimeout(ms) }, tag = "lock_timeout_$ms")
@@ -91,6 +90,15 @@ fun AppLockPage(model: AppLockSettingsModel, onBack: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun LockMessage(message: StringResource?) {
+    val m = message ?: return
+    val good = m == Res.string.lock_changed
+    Text(stringResource(m), style = MaterialTheme.typography.bodyMedium,
+        color = if (good) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        modifier = Modifier.padding(vertical = Dimens.s8).testTag("lock_message").semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 @Composable

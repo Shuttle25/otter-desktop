@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-class FakeLockStore : AppLockStore {
+open class FakeLockStore : AppLockStore {
     var hash: ByteArray? = null
     var bio = false
     var timeout = AppLock.DEFAULT_TIMEOUT_MS

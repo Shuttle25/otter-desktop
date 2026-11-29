@@ -26,6 +26,8 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import app.ottermsg.desktop.ui.main.LocalWindowKeys
+import app.ottermsg.desktop.ui.main.LocalLocked
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -83,6 +85,6 @@ fun LockGate(model: LockModel, focused: Boolean, onQuit: () -> Unit, content: @C
             }
             LockScreen(model)
         }
-        else -> content(if (enabled) model::lockNow else null)
+        else -> CompositionLocalProvider(LocalLocked provides { model.locked.value }) { content(if (enabled) model::lockNow else null) }
     }
 }

@@ -99,6 +99,8 @@ fun fileEvent(r: SendFileResult): FileEvent = when (r) {
 
 /** Photos, files and their transfers as the conversation needs them (a fake in tests; [EngineMedia] in the app). */
 interface ConversationMedia {
+    /** Drops the decoded pictures (memory only): on lock and when the window is rebuilt. */
+    fun clearDecoded() {}
     fun photos(conversationId: Long): Flow<Map<Long, AttachmentEntity>> = flowOf(emptyMap())
     fun files(conversationId: Long): Flow<Map<Long, FileUi>> = flowOf(emptyMap())
     suspend fun downloadPhoto(localId: Long) {}

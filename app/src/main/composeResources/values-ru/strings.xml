@@ -412,6 +412,8 @@
     <string name="lock_wait">Повторите через %1$s</string>
     <string name="lock_title">Введите PIN</string>
     <string name="lock_forgot">Забыли PIN? Тогда Otter придётся настроить на этом компьютере заново и восстановить из резервной копии.</string>
+    <string name="lock_change_refused">PIN не изменён: текущий PIN не принят. Попробуйте ещё раз.</string>
+    <string name="lock_save_failed">Не удалось сохранить. Попробуйте ещё раз.</string>
     <string name="lock_now">Заблокировать</string>
     <string name="lock_now_hint">Заблокировать (Ctrl+L)</string>
     <string name="pin_entered">Введено %1$d из %2$d</string>
