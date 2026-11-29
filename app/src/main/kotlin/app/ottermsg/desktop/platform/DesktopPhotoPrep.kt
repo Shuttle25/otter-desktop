@@ -23,13 +23,14 @@ import kotlin.math.roundToInt
 
 /**
  * The desktop's [PhotoPrep] (D47), the phone's algorithm on ImageIO: decode subsampled to about 2× the target, apply
- * the EXIF rotation (metadata-extractor), flatten onto white, scale the long edge down to ≤ maxEdge, and write JPEG
+ * flatten onto white, scale the long edge down to ≤ maxEdge, apply the EXIF rotation (metadata-extractor; after scaling,
+ * which keeps the long edge and needs less memory), and write JPEG
  * with an explicit quality and **no metadata** (only JFIF), so EXIF/GPS never leave the computer.
  */
 class DesktopPhotoPrep : PhotoPrep {
     override fun prepare(source: File, maxEdge: Int): Prepared {
         val (raw, _) = decode(source, maxEdge)
-        val scaled = scaleDown(rotate(raw, ImageFiles.rotationDegrees(ImageFiles.orientation(source))), maxEdge)
+        val scaled = rotate(scaleDown(raw, maxEdge), ImageFiles.rotationDegrees(ImageFiles.orientation(source))) // same long edge
         return Prepared(compress(scaled, QUALITY), scaled.width, scaled.height, thumbnail(scaled))
     }
 
@@ -37,7 +38,7 @@ class DesktopPhotoPrep : PhotoPrep {
         val (raw, size) = decode(source, THUMB_EDGE * 4)
         val degrees = ImageFiles.rotationDegrees(ImageFiles.orientation(source))
         val turned = degrees == 90 || degrees == 270
-        return Thumb(if (turned) size.second else size.first, if (turned) size.first else size.second, thumbnail(rotate(raw, degrees)))
+        return Thumb(if (turned) size.second else size.first, if (turned) size.first else size.second, thumbnail(rotate(scaleDown(raw, THUMB_EDGE), degrees)))
     }
 
     /** Decodes [source] as opaque RGB, subsampled by powers of two while the long edge stays ≥ 2 × [target]; also the full size. */

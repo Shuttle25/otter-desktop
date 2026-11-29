@@ -23,7 +23,7 @@ import java.io.File
 
 // DSK2: the desktop's small host implementations of engine seams.
 
-/** A computer counts as unmetered: «Wi-Fi only» auto-download always downloads. */
+/** No metered detection: the desktop treats every network as unmetered, so «Wi-Fi only» auto-download also runs when tethered. */
 object DesktopNetworkInfo : NetworkInfo { override fun unmetered() = true }
 
 /** The connectivity log sees the desktop network as "other", without an operator. */
@@ -41,8 +41,10 @@ object NoGallery : GallerySink {
     override suspend fun save(localId: Long) = false
 }
 
-/** Free space on the volume of the app's private files. */
-class DesktopFreeSpace(private val dirs: DesktopDirs) : FreeSpace { override fun bytes() = dirs.files.usableSpace }
+/** Free space: the smaller of the private files' and the cache's volumes (strip/pick temp copies go to the cache). */
+class DesktopFreeSpace(private val dirs: DesktopDirs) : FreeSpace {
+    override fun bytes() = minOf(dirs.files.usableSpace, dirs.cache.usableSpace)
+}
 
 /** The running desktop app's version code. */
 class DesktopInstalledVersion(private val code: Int) : InstalledVersion { override fun code() = code }

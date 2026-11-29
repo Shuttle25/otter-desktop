@@ -91,4 +91,28 @@ object TestImages {
         val n = needle.toByteArray(Charsets.US_ASCII)
         return (0..hay.size - n.size).any { i -> n.indices.all { hay[i + it] == n[it] } }
     }
+
+    /** A 1×1 lossless WebP (VP8X + VP8L) with `EXIF` and `XMP ` chunks holding [exif] and [xmp]. */
+    fun webpWithMetadata(exif: String, xmp: String): ByteArray {
+        val simple = java.util.Base64.getDecoder().decode("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==")
+        val vp8l = simple.copyOfRange(12, simple.size)
+        fun chunk(type: String, data: ByteArray): ByteArray {
+            val b = ByteBuffer.allocate(8 + data.size + data.size % 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            b.put(type.toByteArray(Charsets.US_ASCII)).putInt(data.size).put(data)
+            return b.array()
+        }
+        val vp8x = chunk("VP8X", byteArrayOf(0x0C, 0, 0, 0, 0, 0, 0, 0, 0, 0)) // EXIF + XMP flags, canvas 1×1
+        val body = "WEBP".toByteArray(Charsets.US_ASCII) + vp8x + vp8l +
+            chunk("EXIF", ("MM\u0000*" + exif).toByteArray(Charsets.US_ASCII)) + chunk("XMP ", xmp.toByteArray(Charsets.US_ASCII))
+        return "RIFF".toByteArray(Charsets.US_ASCII) +
+            ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(body.size).array() + body
+    }
+
+    /** [jpeg] with its SOF0 height set to [h] (0: a zero-sided frame). */
+    fun withSofHeight(jpeg: ByteArray, h: Int): ByteArray {
+        val c = jpeg.copyOf()
+        val i = (2 until c.size - 1).first { c[it] == 0xFF.toByte() && c[it + 1] == 0xC0.toByte() }
+        c[i + 5] = (h shr 8).toByte(); c[i + 6] = h.toByte()
+        return c
+    }
 }

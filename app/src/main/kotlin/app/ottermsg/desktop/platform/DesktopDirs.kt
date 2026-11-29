@@ -7,7 +7,8 @@ import java.nio.file.attribute.PosixFilePermissions
 
 /**
  * DSK2: the engine's folders on the desktop. Everything private lives under [dataRoot] (`files`, `no_backup`, `keys`);
- * [cache] is disposable. Created on construction, owner-only (0700) on POSIX systems.
+ * [cache] is disposable. Linux: XDG data/cache homes; Windows: `%LOCALAPPDATA%\Otter\{files,no_backup,keys,cache}`.
+ * Created on construction, owner-only (created with mode 0700, never widened first) on POSIX systems.
  */
 class DesktopDirs(val dataRoot: File, override val cache: File) : AppDirs {
     override val files = File(dataRoot, "files")
@@ -19,6 +20,7 @@ class DesktopDirs(val dataRoot: File, override val cache: File) : AppDirs {
 
     companion object {
         private const val APP = "otter-desktop"
+        private val OWNER_ONLY = PosixFilePermissions.fromString("rwx------")
 
         /**
          * Linux: `${XDG_DATA_HOME:-~/.local/share}/otter-desktop` and `${XDG_CACHE_HOME:-~/.cache}/otter-desktop/cache`;
@@ -41,9 +43,10 @@ class DesktopDirs(val dataRoot: File, override val cache: File) : AppDirs {
 
         private fun privateDir(d: File) {
             val p = d.toPath()
-            Files.createDirectories(p)
-            if (p.fileSystem.supportedFileAttributeViews().contains("posix"))
-                Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rwx------"))
+            if (!p.fileSystem.supportedFileAttributeViews().contains("posix")) { Files.createDirectories(p); return }
+            Files.createDirectories(p, PosixFilePermissions.asFileAttribute(OWNER_ONLY))
+            // an existing folder (or one the umask narrowed further) is set to exactly 0700
+            if (Files.getPosixFilePermissions(p) != OWNER_ONLY) Files.setPosixFilePermissions(p, OWNER_ONLY)
         }
     }
 }

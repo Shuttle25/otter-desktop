@@ -16,8 +16,12 @@ class DesktopPhotoPrepTest {
     private val prep = DesktopPhotoPrep()
 
     private fun file(bytes: ByteArray, name: String = "p.jpg") = File(tmp.root, name).apply { writeBytes(bytes) }
-    private fun rotated6(w: Int, h: Int) =
-        TestImages.insertAfterApp0(TestImages.jpeg(w, h), TestImages.exifApp1(listOf(TestImages.short(0x0112, 6))))
+    private fun rotated(w: Int, h: Int, o: Int) =
+        TestImages.insertAfterApp0(TestImages.jpeg(w, h), TestImages.exifApp1(listOf(TestImages.short(0x0112, o))))
+    private fun rotated6(w: Int, h: Int) = rotated(w, h, 6)
+
+    /** The test gradient: red grows with x, green with y; true when the top-left output pixel is "high" in each. */
+    private fun topLeft(jpeg: ByteArray) = ImageIO.read(jpeg.inputStream()).getRGB(0, 0).let { ((it shr 16 and 0xFF) > 128) to ((it shr 8 and 0xFF) > 128) }
 
     @Test fun bigPhotoIsScaledToMaxEdge() {
         val p = prep.prepare(file(TestImages.jpeg(4000, 3000)))
@@ -92,5 +96,22 @@ class DesktopPhotoPrepTest {
         assertTrue(t.thumb.size <= PhotoPrep.THUMB_MAX)
         val img = ImageIO.read(t.thumb.inputStream())
         assertEquals(48, img.width); assertEquals(64, img.height)
+    }
+
+    @Test fun orientationsRotateTheRightWay() {
+        val p3 = prep.prepare(file(rotated(400, 200, 3), "o3.jpg"))
+        assertEquals(400, p3.width); assertEquals(200, p3.height)
+        assertEquals(true to true, topLeft(p3.jpeg)) // 180: the source's bottom-right
+        val p8 = prep.prepare(file(rotated(400, 200, 8), "o8.jpg"))
+        assertEquals(200, p8.width); assertEquals(400, p8.height)
+        assertEquals(true to false, topLeft(p8.jpeg)) // 270 cw: the source's top-right
+        val p6 = prep.prepare(file(rotated(400, 200, 6), "o6.jpg"))
+        assertEquals(false to true, topLeft(p6.jpeg)) // 90 cw: the source's bottom-left
+    }
+
+    @Test fun bigRotatedPhotoIsScaledAndTurned() {
+        val p = prep.prepare(file(rotated(4000, 3000, 8), "b8.jpg"))
+        assertEquals(1920, p.width); assertEquals(2560, p.height)
+        assertEquals(true to false, topLeft(p.jpeg))
     }
 }

@@ -6,6 +6,9 @@ import app.ottermsg.core.data.media.ExifStripper.Companion.cleanable
 import app.ottermsg.core.data.media.ExifStripper.Result
 import java.io.File
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * D147/D156: the desktop's [ExifStripper]. The container allow-list is the phone's ([ExifContainers]); unlike the phone,
@@ -35,9 +38,17 @@ object DesktopExifStripper : ExifStripper {
         try {
             if (!ExifContainers.bare(file, tmp, mime)) return Result.Unsupported
             val out = if (tmp2 != null) tmp2.also { withOrientation(tmp, it, orientation!!) } else tmp
-            if (!out.renameTo(file)) throw IOException("can't replace ${file.name}")
+            replace(out, file)
         } finally { tmp.delete(); tmp2?.delete() }
         return Result.Stripped
+    }
+
+    /** Moves [src] over [dst] (atomically where the file system can); File.renameTo can't replace a file on Windows. */
+    private fun replace(src: File, dst: File) {
+        try {
+            try { Files.move(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) }
+            catch (e: AtomicMoveNotSupportedException) { Files.move(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING) }
+        } catch (e: IOException) { throw IOException("can't replace ${dst.name}", e) }
     }
 
     /** Copies the bare JPEG [src] to [dst] with an orientation-only APP1 right after SOI (and the JFIF APP0, if any). */

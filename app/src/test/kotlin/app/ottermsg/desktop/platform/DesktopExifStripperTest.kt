@@ -91,4 +91,37 @@ class DesktopExifStripperTest {
         assertNull(s.mimeOf(file("hello world".toByteArray(), "a.jpg")))
         assertNull(s.mimeOf(file(ByteArray(0), "e.png")))
     }
+
+    @Test fun jpegLosesXmpAndComment() {
+        val xmp = "http://ns.adobe.com/xap/1.0/\u0000<x:xmpmeta>SecretXmp</x:xmpmeta>".toByteArray(Charsets.ISO_8859_1)
+        val com = "SecretComment".toByteArray(Charsets.ISO_8859_1)
+        fun seg(m: Int, b: ByteArray) = byteArrayOf(0xFF.toByte(), m.toByte(), ((b.size + 2) shr 8).toByte(), (b.size + 2).toByte()) + b
+        val f = file(TestImages.insertAfterApp0(TestImages.jpeg(60, 40), seg(0xE1, xmp) + seg(0xFE, com)), "x.jpg")
+        val before = pixels(f)
+        assertEquals(Result.Stripped, s.strip(f, "image/jpeg"))
+        val bytes = f.readBytes()
+        assertFalse(TestImages.contains(bytes, "SecretXmp")); assertFalse(TestImages.contains(bytes, "SecretComment"))
+        assertTrue(TestImages.markers(bytes).none { it == 0xE1 || it == 0xFE })
+        assertArrayEquals(before, pixels(f))
+    }
+
+    @Test fun webpLosesExifAndXmp() {
+        val f = file(TestImages.webpWithMetadata("SecretExif", "SecretXmp"), "w.webp")
+        assertEquals("image/webp", s.mimeOf(f))
+        val before = pixels(f)
+        assertEquals(Result.Stripped, s.strip(f, "image/webp"))
+        val bytes = f.readBytes()
+        assertFalse(TestImages.contains(bytes, "SecretExif")); assertFalse(TestImages.contains(bytes, "SecretXmp"))
+        assertFalse(TestImages.contains(bytes, "EXIF")); assertFalse(TestImages.contains(bytes, "XMP "))
+        assertEquals(bytes.size - 8, java.nio.ByteBuffer.wrap(bytes, 4, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int)
+        assertEquals(0, bytes[20].toInt() and 0x0C) // VP8X EXIF/XMP flags cleared
+        assertArrayEquals(before, pixels(f))
+    }
+
+    @Test fun strippedPhotoStillThumbsUpright() {
+        val f = file(cameraJpeg(6), "c.jpg")
+        assertEquals(Result.Stripped, s.strip(f, "image/jpeg"))
+        val t = DesktopPhotoPrep().thumb(f)
+        assertEquals(80, t.width); assertEquals(120, t.height)
+    }
 }
