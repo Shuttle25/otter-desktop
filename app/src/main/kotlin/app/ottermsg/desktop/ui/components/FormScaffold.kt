@@ -68,7 +68,11 @@ fun FormScaffold(
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { OtterTopBar(title, onBack) },
+        topBar = {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.widthIn(max = Dimens.formMaxWidth)) { OtterTopBar(title, onBack) }
+            }
+        },
         bottomBar = {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = Dimens.formMaxWidth).fillMaxWidth().padding(Dimens.screenGutter),
