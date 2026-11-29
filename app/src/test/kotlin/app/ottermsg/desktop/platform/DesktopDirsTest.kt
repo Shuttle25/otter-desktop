@@ -26,6 +26,16 @@ class DesktopDirsTest {
         }
     }
 
+    @Test fun missingParentsGetTheDefaultPermissionsOnlyOttersOwnAreOwnerOnly() {
+        val home = tmp.root
+        val d = DesktopDirs.forThisUser(env = emptyMap(), home = home, windows = false)
+        fun perms(f: File) = PosixFilePermissions.toString(Files.getPosixFilePermissions(f.toPath()))
+        val usual = perms(Files.createDirectory(File(home, "reference").toPath()).toFile()) // what the umask gives
+        listOf(".local", ".local/share", ".cache").forEach { assertEquals(it, usual, perms(File(home, it))) }
+        assertEquals("rwx------", perms(File(home, ".cache/otter-desktop")))
+        assertEquals("rwx------", perms(d.dataRoot))
+    }
+
     @Test fun linuxHonoursXdg() {
         val data = File(tmp.root, "xd"); val cache = File(tmp.root, "xc")
         val d = DesktopDirs.forThisUser(mapOf("XDG_DATA_HOME" to data.path, "XDG_CACHE_HOME" to cache.path), tmp.root, false)

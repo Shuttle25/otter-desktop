@@ -2,6 +2,7 @@ package app.ottermsg.desktop.ui.lock
 
 import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.security.PinResult
+import app.ottermsg.desktop.platform.NativeDialogs
 import app.ottermsg.desktop.ui.settings.TestLock
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -111,6 +112,30 @@ class LockModelTest {
         assertTrue(m.locked.value)
         assertEquals(5_000L, LockModel.testTimeout { if (it == "otter.lockTimeoutMs") "5000" else null })
         assertNull(LockModel.testTimeout { null })
+    }
+
+    @Test fun aNativeDialogOpenLongerThanTheTimeoutLocksWhenItCloses() = runTest(UnconfinedTestDispatcher()) {
+        val t = TestLock()
+        t.lock.init()
+        t.lock.enable("2468".toCharArray(), biometric = false)
+        t.lock.setTimeoutMs(5 * 60_000L)
+        val m = LockModel(t.lock, backgroundScope, io = UnconfinedTestDispatcher(testScheduler), now = { t.now })
+        runCurrent()
+        try {
+            NativeDialogs.showing { t.now += 4 * 60_000L }
+            assertFalse(m.locked.value)
+            NativeDialogs.showing { NativeDialogs.showing { t.now += 1_000 }; t.now += 5 * 60_000L } // nested: from the first
+            assertTrue(m.locked.value)
+            t.lock.tryPin("2468".toCharArray())
+            t.lock.setTimeoutMs(0) // «Сразу»: a dialog is the app in use; only one left open for a minute locks
+            NativeDialogs.showing { t.now += 10_000 }
+            assertFalse(m.locked.value)
+            NativeDialogs.showing { t.now += 60_000 }
+            assertTrue(m.locked.value)
+        } finally { m.close() }
+        t.lock.tryPin("2468".toCharArray())
+        NativeDialogs.showing { t.now += 60 * 60_000L }
+        assertFalse(m.locked.value) // closed: no longer listening
     }
 
     @Test fun waitText() {

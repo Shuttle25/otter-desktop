@@ -90,6 +90,7 @@
     <string name="key_moving">Убираем старые данные в сторону…</string>
 
     <string name="key_move_failed">Не удалось перенести старые данные. Ничего не изменено.</string>
+    <string name="key_move_partial">Не удалось перенести старые данные. Часть файлов может быть в папке lost-… в папке данных.</string>
     <string name="key_error_generic">Что-то пошло не так. Повторите попытку.</string>
     <string name="key_forgot">Восстановить из резервной копии</string>
     <string name="key_forgot_title">Забыли пароль запуска?</string>

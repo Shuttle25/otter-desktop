@@ -18,6 +18,9 @@ class SecretStoreException(message: String) : Exception(message)
  * Schema `app.ottermsg.desktop` with string attributes `name` and `root` (the data folder's [rootId], so every data folder
  * has its own items); item label `Otter Desktop (<name>, <root>)`; default collection; the value is stored
  * base64-encoded (libsecret passwords are NUL-terminated strings).
+ *
+ * Items without `root` (from development builds before it was added) are never read or removed: no release ever wrote
+ * them (0.1.0 did not ship), so there is no migration or cleanup for them; a developer's keyring may still hold some.
  */
 class LibsecretStore(dataRoot: File) : SecretStore {
     private val root = rootId(dataRoot)

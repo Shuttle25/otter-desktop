@@ -73,4 +73,17 @@ class LostDataTest {
             assertFalse(File(dirs.dataRoot, "lost-20261129-101112").exists())
         }
     }
+
+    @Test fun aRollbackThatFailsSaysSoAndKeepsTheFolder() {
+        val (dirs, db) = setUp()
+        var n = 0
+        val e = runCatching {
+            LostData.moveAside(dirs, db, now, move = { from, to -> if (++n == 3) throw IOException("disk says no"); Files.move(from, to) },
+                undo = { _, _ -> throw IOException("still no") })
+        }.exceptionOrNull()
+        assertTrue(e is LostData.PartlyMovedException)
+        val folder = (e as LostData.PartlyMovedException).folder
+        assertEquals("lost-20261129-101112", folder.name)
+        assertTrue(folder.list()!!.isNotEmpty())
+    }
 }

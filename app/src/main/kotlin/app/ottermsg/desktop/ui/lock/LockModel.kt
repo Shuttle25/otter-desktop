@@ -1,6 +1,7 @@
 package app.ottermsg.desktop.ui.lock
 
 import app.ottermsg.core.data.security.AppLock
+import app.ottermsg.desktop.platform.NativeDialogs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,13 +19,15 @@ import java.util.logging.Logger
  * the app's windows is focused ([visible] false): AppLock counts its timeout from then («Сразу» locks at once). When it
  * locks, [onLocked] runs: the window then drops the open chat, the decoded pictures and the decrypted open-file copies.
  * [lockAfterMs] (`-Dotter.lockTimeoutMs`, testing only) also locks after that long away, whatever the chosen timeout.
+ * A native dialog keeps the app «here» ([NativeDialogs]); one left open at least the timeout (a minute at least: with
+ * «Сразу» the dialog is the app in use) locks the app when it closes.
  */
 class LockModel(
     private val lock: AppLock,
     parent: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val onLocked: () -> Unit = {},
-    now: () -> Long = System::currentTimeMillis,
+    private val now: () -> Long = System::currentTimeMillis,
     private val lockAfterMs: Long? = null,
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
@@ -35,6 +38,9 @@ class LockModel(
     val checker = PinChecker({ lock.tryPin(it) }, scope, io, now)
     private var awayJob: Job? = null
     private var visible = true
+    @Volatile private var dialogSince = 0L
+    @Volatile private var dialogTimeout: Long? = null
+    private val unlisten = NativeDialogs.listen { open -> if (open) dialogOpened() else dialogClosed() }
 
     init {
         // EngineHost.start() runs init() too; it is idempotent, and this one makes sure the window never waits forever
@@ -61,15 +67,31 @@ class LockModel(
         }
     }
 
+    private fun dialogOpened() {
+        dialogSince = now()
+        scope.launch { dialogTimeout = runCatching { withContext(io) { lock.timeoutMs() } }.getOrNull() }
+    }
+
+    private fun dialogClosed() {
+        val since = dialogSince
+        dialogSince = 0L
+        if (since == 0L) return
+        val t = lockAfterMs ?: (dialogTimeout ?: return).coerceAtLeast(MIN_DIALOG_LOCK_MS)
+        val open = now() - since
+        if (open >= t || open < 0) lock.lockNow() // a clock set back: lock rather than guess
+    }
+
     /** «Заблокировать» / Ctrl+L (only while the lock is on). */
     fun lockNow() = lock.lockNow()
 
     fun submit() = checker.submit()
 
-    fun close() = scope.cancel()
+    fun close() { unlisten(); scope.cancel() }
 
     companion object {
         private val log = Logger.getLogger("LockModel")
+        /** The shortest native-dialog time that locks («Сразу» counts as a minute there). */
+        const val MIN_DIALOG_LOCK_MS = 60_000L
 
         /** `-Dotter.lockTimeoutMs=5000`: lock after 5 s away (smoke tests only). */
         fun testTimeout(props: (String) -> String? = System::getProperty): Long? =

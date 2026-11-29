@@ -17,7 +17,8 @@ import java.time.format.DateTimeFormatter
  * goes into one new folder `<dataRoot>/lost-<UTC ts>[-n]/`: the key files first (`keys/mode`, the start password files,
  * `no_backup/db.key`; a half-done move then still reads as KeyStoreLost, never as a fresh start over old data), then
  * `otter.db` with its `-wal`/`-shm`/`-journal`, then the media folder. If any move fails, the ones done are moved back
- * and the error is rethrown. Afterwards the disposable cache (decrypted thumbnails, open copies) is emptied.
+ * and the error is rethrown; if moving one back fails too, as a [PartlyMovedException] (some files stay in the new folder,
+ * the user is told so). Afterwards the disposable cache (decrypted thumbnails, open copies) is emptied.
  */
 object LostData {
     private val TS: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC)
@@ -25,6 +26,7 @@ object LostData {
     /** Returns the new folder; afterwards the data folder looks like a first run (the next [EngineHost] boots fresh). */
     fun moveAside(
         dirs: DesktopDirs, database: File, now: Instant = Instant.now(),
+        undo: (Path, Path) -> Unit = { from, to -> Files.move(from, to, StandardCopyOption.ATOMIC_MOVE) },
         move: (Path, Path) -> Unit = { from, to -> Files.move(from, to, StandardCopyOption.ATOMIC_MOVE) },
     ): File {
         val sources = listOf(File(dirs.keysDir, "mode"), File(dirs.keysDir, "start.salt"), File(dirs.keysDir, "start.check"),
@@ -41,14 +43,18 @@ object LostData {
                 done += f.toPath() to to
             }
         } catch (e: Throwable) {
-            for ((from, to) in done.asReversed()) runCatching { Files.move(to, from, StandardCopyOption.ATOMIC_MOVE) }
-                .onFailure { e.addSuppressed(it) }
+            var partly = false
+            for ((from, to) in done.asReversed()) runCatching { undo(to, from) }
+                .onFailure { e.addSuppressed(it); partly = true }
             if (lost.list()?.isEmpty() == true) lost.delete()
-            throw e
+            throw if (partly) PartlyMovedException(lost, e) else e
         }
         dirs.cache.listFiles()?.forEach { it.deleteRecursively() }
         return lost
     }
+
+    /** A move failed and so did moving some file back: part of the old data is in [folder]. */
+    class PartlyMovedException(val folder: File, cause: Throwable) : java.io.IOException("old data partly moved", cause)
 
     /** `<root>/<name>`, or `<name>-2`, `-3`, … when taken; created owner-only. */
     private fun newFolder(root: File, name: String): File {

@@ -45,6 +45,21 @@ class ReviewFixesTest {
         assertTrue(p.ui.value is RecoveryPhraseModel.Ui.Shown)
     }
 
+    @Test fun hidingWhileThePinIsCheckedNeverShowsTheWords() = runTest(UnconfinedTestDispatcher()) {
+        val t = TestLock()
+        t.lock.enable("1234".toCharArray(), biometric = false)
+        val io = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler) // the PIN check waits for runCurrent
+        val p = RecoveryPhraseModel({ SEED.copyOf() }, t.lock, backgroundScope, io)
+        assertEquals(RecoveryPhraseModel.Ui.Pin, p.ui.value)
+        "1234".forEach(p.checker.input::digit); p.submitPin()
+        p.hide() // focus lost while the check runs
+        runCurrent(); runCurrent()
+        assertEquals(RecoveryPhraseModel.Ui.Pin, p.ui.value)
+        "1234".forEach(p.checker.input::digit); p.submitPin()
+        runCurrent(); runCurrent()
+        assertTrue(p.ui.value is RecoveryPhraseModel.Ui.Shown)
+    }
+
     @Test fun lockWritesThatFailShowAMessageAndChangeResultsAreNamed() = runTest(UnconfinedTestDispatcher()) {
         val store = object : FakeLockStore() { override suspend fun setPinHash(v: ByteArray?) = throw IllegalStateException("disk") }
         val lock = AppLock(store, Clock { 0L }, PlainHasher)

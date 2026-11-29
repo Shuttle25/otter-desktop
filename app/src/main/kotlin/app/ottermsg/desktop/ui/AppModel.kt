@@ -152,7 +152,8 @@ class AppModel(
 
     /**
      * KeyStoreLost / WrongKey / a forgotten start password → move the old data aside (never deleted, [LostData]) and go to
-     * the restore flow. A failed move leaves everything in place and shows [Res.string.key_move_failed].
+     * the restore flow. A failed move leaves everything in place and shows [Res.string.key_move_failed]; one that could not
+     * be undone either ([LostData.PartlyMovedException]) shows [Res.string.key_move_partial].
      */
     fun restoreFromBackup() {
         val s = _state.value
@@ -168,7 +169,7 @@ class AppModel(
                 withContext(io) { engine.moveDataAside() }
             } catch (e: Exception) {
                 log.log(Level.WARNING, "moving the old data aside failed: ${e.javaClass.simpleName}")
-                val failed = Res.string.key_move_failed
+                val failed = if (e is LostData.PartlyMovedException) Res.string.key_move_partial else Res.string.key_move_failed
                 _state.value = when (s) {
                     is AppState.KeyStoreLost -> s.copy(busy = false, error = failed)
                     is AppState.WrongKey -> s.copy(busy = false, error = failed)

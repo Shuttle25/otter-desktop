@@ -296,12 +296,14 @@ fun MainContent(
     /** The window's last laid-out width class (the key handler reads it). */
     var single by remember { mutableStateOf(false) }
     val search = remember { FocusRequester() }
-    var conv by remember { mutableStateOf<ConversationModel?>(null) }
-    // the model's coroutines start here, not during composition, and stop when the selection changes
-    DisposableEffect(selected, deps) {
-        val m = selected?.let { ConversationModel(it, deps.store, scope, deps.active, deps.io, media = deps.media, work = work) }
-        conv = m
-        onDispose { m?.close(); if (conv === m) conv = null }
+    // created with the selection (no «Выберите чат» frame in between); its coroutines start in the effect, not during
+    // composition, and stop when the selection changes
+    val conv = remember(selected, deps) {
+        selected?.let { ConversationModel(it, deps.store, scope, deps.active, deps.io, media = deps.media, work = work, autoStart = false) }
+    }
+    DisposableEffect(conv) {
+        conv?.start()
+        onDispose { conv?.close() }
     }
     var panelModel by remember { mutableStateOf<PanelModel?>(null) }
     DisposableEffect(conv, panelOpen) {

@@ -267,7 +267,8 @@ class RecoveryPhraseModel(
 
     fun submitPin() {
         if (_ui.value != Ui.Pin) return
-        checker.submit { reveal() }
+        val g = generation // a [hide] during the (slow, Argon2) check: the words never show
+        checker.submit { if (g == generation) reveal() }
     }
 
     fun hide() { generation++; revealJob?.cancel(); revealJob = null; checker.reset(); _ui.value = initial() }

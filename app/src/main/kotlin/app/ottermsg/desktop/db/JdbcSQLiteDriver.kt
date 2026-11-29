@@ -66,7 +66,9 @@ internal class JdbcConnection(internal val conn: Connection) : SQLiteConnection 
         try {
             conn.createStatement().use { it.execute("BEGIN DEFERRED") }
         } catch (_: SQLException) { return true } // within a transaction (or the connection is broken): keep the count
-        try { conn.createStatement().use { it.execute("ROLLBACK") } } catch (_: SQLException) {} // an empty deferred tx
+        try { conn.createStatement().use { it.execute("ROLLBACK") } } catch (_: SQLException) {
+            txDepth = 1; return true // the probe's own (empty) transaction is still open: never report idle
+        }
         return false
     }
 

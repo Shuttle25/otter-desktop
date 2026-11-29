@@ -2,6 +2,7 @@ package app.ottermsg.desktop.platform
 
 import app.ottermsg.core.data.platform.AppDirs
 import java.io.File
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 
@@ -41,11 +42,15 @@ class DesktopDirs(val dataRoot: File, override val cache: File) : AppDirs {
             return DesktopDirs(File(dir("XDG_DATA_HOME", File(home, ".local/share")), APP), File(cacheApp, "cache"))
         }
 
-        /** Creates [d] owner-only (0700 on POSIX), or narrows an existing folder to exactly that. */
+        /**
+         * Creates [d] owner-only (0700 on POSIX), or narrows an existing folder to exactly that. Missing parents that are
+         * not Otter's (e.g. `~/.local/share`) are created with the default permissions.
+         */
         internal fun privateDir(d: File) {
-            val p = d.toPath()
+            val p = d.toPath().toAbsolutePath()
+            p.parent?.let { Files.createDirectories(it) }
             if (!p.fileSystem.supportedFileAttributeViews().contains("posix")) { Files.createDirectories(p); return }
-            Files.createDirectories(p, PosixFilePermissions.asFileAttribute(OWNER_ONLY))
+            try { Files.createDirectory(p, PosixFilePermissions.asFileAttribute(OWNER_ONLY)) } catch (_: FileAlreadyExistsException) { }
             // an existing folder (or one the umask narrowed further) is set to exactly 0700
             if (Files.getPosixFilePermissions(p) != OWNER_ONLY) Files.setPosixFilePermissions(p, OWNER_ONLY)
         }

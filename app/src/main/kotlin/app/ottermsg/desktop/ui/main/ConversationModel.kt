@@ -34,7 +34,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
@@ -44,7 +43,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -196,6 +194,7 @@ data class PendingPhoto(val file: File, val temp: Boolean = false)
  * it) and is marked read whenever something new arrives. Photos and files (D156): the send sheets ([pendingPhoto],
  * [pendingFile]), downloads, opening and saving through [media]. Reads run in a child of [parent]; sends and draft
  * saves run in [work] (app lifetime), so neither closing the chat nor quitting cuts them. [close] when the pane goes.
+ * With [autoStart] false nothing runs until [start] (the window creates it during composition, starts it in an effect).
  */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class ConversationModel(
@@ -210,10 +209,12 @@ class ConversationModel(
     private val media: ConversationMedia = NoMedia,
     private val clock: () -> Long = System::currentTimeMillis,
     private val work: AppWork = AppWork(parent),
+    autoStart: Boolean = true,
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
-    /** Quit writes the unsaved draft before the engine stops. */
-    private val unregisterQuit = work.onQuit { flushDraft() }
+    /** Quit writes the unsaved draft before the engine stops (registered by [start]). */
+    private var unregisterQuit: (() -> Unit)? = null
+    private var started = false
 
     private class Parts(val conv: ConversationEntity?, val msgs: List<MessageEntity>, val group: GroupView?,
                         val contacts: List<ContactEntity>, val me: ByteArray)
@@ -229,7 +230,7 @@ class ConversationModel(
             else flow { while (true) { emit(byId to clock()); delay(LIVE_TICK_MS) } }
         }
 
-    val ui: StateFlow<ConversationUi> = combine(
+    private val uiFlow: Flow<ConversationUi> = combine(
         combine(store.observeConversation(conversationId), store.observeMessages(conversationId), store.observeGroup(conversationId),
             store.observeContacts(), flow { emit(runCatching { withContext(io) { store.myId() } }.getOrDefault(ByteArray(0))) },
         ) { conv, msgs, group, contacts, me -> Parts(conv, msgs, group, contacts, me) },
@@ -237,7 +238,9 @@ class ConversationModel(
         combine(media.photos(conversationId), media.files(conversationId), liveNow) { ph, f, (live, now) -> MediaParts(ph, f, live, now) },
     ) { p, rev, rekeying, mp ->
         conversationUi(p.conv, p.msgs, p.group, p.contacts, p.me, zone, language(), rev, rekeying, mp.photos, mp.files, mp.live, mp.now)
-    }.stateIn(scope, SharingStarted.Eagerly, ConversationUi())
+    }
+    private val _ui = MutableStateFlow(ConversationUi())
+    val ui: StateFlow<ConversationUi> = _ui
 
     private val _text = MutableStateFlow("")
     val text: StateFlow<String> = _text
@@ -253,7 +256,14 @@ class ConversationModel(
     @Volatile private var savedDraft: String? = null
     private val muteLock = Mutex()
 
-    init {
+    init { if (autoStart) start() }
+
+    /** Starts the reads, the draft and the quit hook (once; never after [close]). */
+    fun start() {
+        if (started || closed) return
+        started = true
+        unregisterQuit = work.onQuit { flushDraft() }
+        scope.launch { uiFlow.collect { _ui.value = it } }
         scope.launch {
             val draft = store.observeConversation(conversationId).filterNotNull().first().draft
             savedDraft = draft
@@ -334,7 +344,7 @@ class ConversationModel(
     /** The pane is gone: no longer active, the unsaved draft written in [work], reads stopped. */
     fun close() {
         setVisible(false)
-        unregisterQuit()
+        unregisterQuit?.invoke()
         val t = _text.value
         if (t != savedDraft && savedDraft != null) work.launch { saveDraft(t) }
         // a pasted image never outlives its chat, but one being sent is the send's to drop (it still reads the file)

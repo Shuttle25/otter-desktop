@@ -92,6 +92,7 @@
     <string name="key_moving">Moving the old data aside…</string>
 
     <string name="key_move_failed">Could not move the old data aside. Nothing was changed.</string>
+    <string name="key_move_partial">Could not move the old data aside. Some files may be in a lost-… folder in the data folder.</string>
     <string name="key_error_generic">Something went wrong. Try again.</string>
     <string name="key_forgot">Restore from backup</string>
     <string name="key_forgot_title">Forgot the start password?</string>

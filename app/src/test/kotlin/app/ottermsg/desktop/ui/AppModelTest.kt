@@ -37,11 +37,15 @@ class AppModelTest {
         var unlockOk = true
         var setFails = false
         var moveFails = false
+        var moveUndoFails = false
         override fun boot(): Boot = queue.removeFirst().also { log += "boot" }
         override fun start() { log += "start" }
         override fun setStartPassword(pw: CharArray) { if (setFails) throw IllegalStateException("x"); log += "set:${String(pw)}" }
         override fun unlockWithStartPassword(pw: CharArray): Boolean { log += "unlock:${String(pw)}"; return unlockOk }
-        override fun moveDataAside() { if (moveFails) throw java.io.IOException("x"); log += "aside" }
+        override fun moveDataAside() {
+            if (moveUndoFails) throw app.ottermsg.desktop.engine.LostData.PartlyMovedException(java.io.File("lost-x"), java.io.IOException("x"))
+            if (moveFails) throw java.io.IOException("x"); log += "aside"
+        }
         override fun stop() { log += "stop" }
     }
 
@@ -148,6 +152,12 @@ class AppModelTest {
         e.moveFails = false
         m.restoreFromBackup()
         assertTrue(m.state.value is AppState.Onboarding)
+    }
+
+    @Test fun aMoveThatCouldNotBeUndoneSaysSomeFilesMovedAside() = runTest {
+        val e = FakeEngine(Boot.KeyStoreLost).apply { moveUndoFails = true }
+        val m = model(e); m.boot(); m.restoreFromBackup()
+        assertEquals(AppState.KeyStoreLost(error = Res.string.key_move_partial), m.state.value)
     }
 
     @Test fun aFailedMoveOnWrongKeyToo() = runTest {
