@@ -66,6 +66,21 @@ class SettingsModelTest {
         assertEquals(NotificationPreview.HIDDEN, again.preview.value)
     }
 
+    @Test fun appearanceShowsTheStoredThemeAfterAChangeAndAfterAReload() = runTest(UnconfinedTestDispatcher()) {
+        val file = tmp.newFile("theme.properties").also { it.delete() }
+        val m = model(settingsDeps(TestLock(), FakeSettingsSource(), prefs = DesktopPrefs(file)))
+        assertEquals(0, m.themeMode.value)
+        m.setThemeMode(2); runCurrent()
+        assertEquals(2, m.themeMode.value)
+        // a restart: the engine has not answered yet, the stored mode is what shows
+        val src = FakeSettingsSource().also { it.themeMode = kotlinx.coroutines.flow.emptyFlow() }
+        val again = model(settingsDeps(TestLock(), src, prefs = DesktopPrefs(file)))
+        assertEquals(2, again.themeMode.value)
+        // and once the engine answers with another mode that one shows
+        val src2 = FakeSettingsSource().also { it.theme.value = 1 }
+        assertEquals(1, model(settingsDeps(TestLock(), src2, prefs = DesktopPrefs(file))).themeMode.value)
+    }
+
     @Test fun photosAutoIsAutomaticOrManualAndClearingRefreshesTheSize() = runTest(UnconfinedTestDispatcher()) {
         val src = FakeSettingsSource()
         val m = model(settingsDeps(TestLock(), src))

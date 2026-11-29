@@ -7,6 +7,7 @@ import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.network.ConnectionState
 import app.ottermsg.desktop.prefs.Language
 import app.ottermsg.desktop.prefs.NotificationPreview
+import app.ottermsg.desktop.ui.theme.ThemeMode
 import app.ottermsg.desktop.ui.main.AppWork
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -64,7 +65,8 @@ class SettingsModel(
     val me: StateFlow<Me?> = src.me.stateIn(scope, SharingStarted.Eagerly, null)
     val profilePending: StateFlow<Boolean> get() = src.profilePending
     val connection: StateFlow<ConnectionState> get() = src.connection
-    val themeMode: StateFlow<Int> = src.themeMode.stateIn(scope, SharingStarted.Eagerly, 0)
+    /** Starts at the stored mode (the desktop copy) so the row never flashes or sticks on «как в системе» before the engine answers. */
+    val themeMode: StateFlow<Int> = src.themeMode.stateIn(scope, SharingStarted.Eagerly, prefs.theme.value.ordinal)
     val listed: StateFlow<Boolean> = src.listed.stateIn(scope, SharingStarted.Eagerly, false)
     val notificationsOn: StateFlow<Boolean> = src.notificationsOn.stateIn(scope, SharingStarted.Eagerly, true)
     /** The desktop is always unmetered: «Автоматически» is AUTO_WIFI or AUTO_ANY, «Вручную» AUTO_MANUAL. */
@@ -146,7 +148,7 @@ class SettingsModel(
         pageJob?.cancel(); pageJob = null
     }
 
-    fun setThemeMode(v: Int) { if (v in 0..2) work.launch { runCatching { withContext(io) { src.setThemeMode(v) } } } }
+    fun setThemeMode(v: Int) { if (v in 0..2) { prefs.setTheme(ThemeMode.entries[v]); work.launch { runCatching { withContext(io) { src.setThemeMode(v) } } } } }
     fun setLanguage(v: Language) = prefs.setLanguage(v)
     fun setPreview(v: NotificationPreview) = prefs.setPreview(v)
     /** Writes the autostart entry; the switch shows what the system then has. */

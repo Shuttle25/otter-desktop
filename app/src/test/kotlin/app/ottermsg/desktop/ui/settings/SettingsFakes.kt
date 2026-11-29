@@ -56,7 +56,7 @@ class FakeSettingsSource(
     override val me: Flow<Me?> = meFlow
     override val profilePending: StateFlow<Boolean> = MutableStateFlow(false)
     val theme = MutableStateFlow(0)
-    override val themeMode: Flow<Int> = theme
+    override var themeMode: Flow<Int> = theme
     override suspend fun setThemeMode(v: Int) { theme.value = v }
     val listedFlow = MutableStateFlow(false)
     override val listed: Flow<Boolean> = listedFlow
