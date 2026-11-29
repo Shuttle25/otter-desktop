@@ -18,7 +18,7 @@ class AutostartTest {
 
     @Test fun reservedCharactersAreQuotedAndEscapedTwice() {
         // spaces → quoted; " ` $ \ backslash-escaped inside the quotes; then the string's own escaping doubles each \
-        assertEquals("\"/home/a b/Otter\"", LinuxAutostart.execValue("/home/a b/Otter"))
+        assertEquals("\"/opt/a b/Otter\"", LinuxAutostart.execValue("/opt/a b/Otter"))
         assertEquals("\"/x/\\\\\$HOME/\\\\\"q\\\\\"\"", LinuxAutostart.execValue("/x/\$HOME/\"q\""))
         assertEquals("\"/x/a\\\\\\\\b\"", LinuxAutostart.execValue("/x/a\\b"))
         assertEquals("/x/100%%", LinuxAutostart.execValue("/x/100%"))
