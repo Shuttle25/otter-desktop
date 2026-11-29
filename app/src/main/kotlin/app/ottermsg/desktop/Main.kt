@@ -44,6 +44,7 @@ import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.tray_open
 import app.ottermsg.desktop.res.tray_quit
 import app.ottermsg.desktop.tray.AppShell
+import app.ottermsg.desktop.tray.Autostart
 import app.ottermsg.desktop.tray.CloseAction
 import app.ottermsg.desktop.tray.FreedesktopNotifications
 import app.ottermsg.desktop.tray.NotificationSink
@@ -111,9 +112,9 @@ private fun rememberTray(shell: AppShell, onToggle: () -> Unit, onOpen: () -> Un
                 onOpenChat = { cid -> shell.opener.request(cid); show() })
         }.onFailure { log.warning("tray icon not added: ${it.javaClass.simpleName}") }.getOrNull()
         tray = t
-        if (t != null && shell.target === NotificationSink.NONE) shell.target = t
+        if (t != null) shell.target.compareAndSet(NotificationSink.NONE, t) // the freedesktop service, when found, stays
         onDispose {
-            if (shell.target === t) shell.target = NotificationSink.NONE
+            if (t != null) shell.target.compareAndSet(t, NotificationSink.NONE)
             t?.close()
             if (tray === t) tray = null
         }
@@ -147,13 +148,23 @@ fun main() {
     // D155: notifications (Linux: the freedesktop service, found off the UI thread), the tray icon, the unread badge
     val shell = AppShell()
     val showNow = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    // the probe may finish after quit began: then nothing is made (no click monitor left running)
+    val notifyLock = Any()
+    var quitting = false
     var freedesktop: FreedesktopNotifications? = null
     if (isLinux()) thread(isDaemon = true, name = "otter-notify-probe") {
-        if (FreedesktopNotifications.available()) {
-            val icon = FreedesktopNotifications.iconFile(dirs.cache, OtterIcons.bytes(256))
-            freedesktop = FreedesktopNotifications("Otter", icon, onClick = { cid -> shell.opener.request(cid); showNow.tryEmit(Unit) })
-                .also { shell.target = it }
-        } else log.info("no freedesktop notification service")
+        if (!FreedesktopNotifications.available()) { log.info("no freedesktop notification service"); return@thread }
+        val icon = FreedesktopNotifications.iconFile(dirs.cache, OtterIcons.bytes(256))
+        synchronized(notifyLock) {
+            if (quitting) return@thread
+            val fd = FreedesktopNotifications("Otter", icon, onClick = { cid -> shell.opener.request(cid); showNow.tryEmit(Unit) })
+            freedesktop = fd
+            shell.target.set(fd)
+        }
+    }
+    // D155: an autostart entry follows the app when it moved (a new install path)
+    thread(isDaemon = true, name = "otter-autostart") {
+        runCatching { Autostart.forThisSystem().refresh() }.onFailure { log.warning("autostart not refreshed: ${it.javaClass.simpleName}") }
     }
     val windowIcon = OtterIcons.forSize(256)?.let { BitmapPainter(it.toComposeImageBitmap()) }
     application(exitProcessOnExit = false) {
@@ -193,8 +204,8 @@ fun main() {
             }
         }
     }
-    shell.target = NotificationSink.NONE
-    freedesktop?.close()
+    shell.target.set(NotificationSink.NONE)
+    synchronized(notifyLock) { quitting = true; freedesktop }?.close()
     // the open chat's unsaved draft and any send still in flight, before the engine goes (bounded)
     if (!runBlocking { work.finish() }) log.warning("quit: pending sends or drafts did not finish in time")
     OpenFiles.clear() // D156: decrypted copies of opened files never outlive the app

@@ -76,6 +76,28 @@ class AutostartTest {
         assertEquals(File("/xdg/autostart/otter-desktop.desktop"), a.file)
     }
 
+    @Test fun anEntryFollowsTheLauncherWhenTheAppMoved() {
+        val cfg = tmp.newFolder("cfg2")
+        LinuxAutostart(cfg, "/old/bin/otter-desktop").setEnabled(true)
+        val moved = LinuxAutostart(cfg, "/new/bin/otter-desktop")
+        moved.refresh()
+        assertEquals(LinuxAutostart.desktopEntry("/new/bin/otter-desktop"), moved.file.readText())
+        moved.setEnabled(false)
+        moved.refresh() // off stays off
+        assertFalse(moved.file.exists())
+        LinuxAutostart(cfg, null).refresh() // from Gradle: nothing written
+        assertFalse(moved.file.exists())
+    }
+
+    @Test fun theRunValueFollowsTheLauncherWhenTheAppMoved() {
+        val key = FakeRunKey()
+        WindowsAutostart("C:\\Old\\Otter.exe", key).refresh()
+        assertTrue(key.values.isEmpty()) // off stays off
+        WindowsAutostart("C:\\Old\\Otter.exe", key).setEnabled(true)
+        WindowsAutostart("C:\\New\\Otter.exe", key).refresh()
+        assertEquals("\"C:\\New\\Otter.exe\"", key.values["Otter"])
+    }
+
     private class FakeRunKey : RunKey {
         val values = mutableMapOf<String, String>()
         override fun get(name: String) = values[name]

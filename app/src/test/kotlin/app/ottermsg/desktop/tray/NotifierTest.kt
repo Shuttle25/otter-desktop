@@ -127,6 +127,31 @@ class NotifierTest {
         assertEquals("m3\nm4\nm5\nm6\nm7\nm8", sink.shown.single().third)
     }
 
+    @Test fun aGroupUnderTheLockShowsNoNames() {
+        data.conversations[5] = AlertConversation(5, "Семья", ConversationType.GROUP, false, 1)
+        data.names[ANNA.hex()] = "Анна"
+        data.unread[5] = listOf(message(1, false, "Ужин в 7", 100, sender = ANNA))
+        lockOn = true
+        incoming(5)
+        assertEquals(listOf(Triple(5L, "Otter", "Новое сообщение")), sink.shown)
+    }
+
+    @Test fun aMutedNewsChatShowsNothing() {
+        data.conversations[9] = AlertConversation(9, "news", ConversationType.NEWS, true, 1)
+        data.news[9] = listOf(message(1, false, "Вышла версия 2", now - 1_000, kind = MessageKind.NEWS).copy(conversationId = 9))
+        incoming(9)
+        assertTrue(sink.shown.isEmpty())
+    }
+
+    @Test fun aLongMessageIsCut() {
+        data.conversations[1] = AlertConversation(1, "Анна", ConversationType.DIRECT, false, 1)
+        data.unread[1] = listOf(message(1, false, "я".repeat(5_000), 100))
+        incoming()
+        val body = sink.shown.single().third
+        assertEquals(AlertContent.MAX_LINE, body.length)
+        assertTrue(body.endsWith("…"))
+    }
+
     @Test fun anIncomingCallAloneShowsNothing() {
         data.conversations[1] = AlertConversation(1, "Анна", ConversationType.DIRECT, false, 1)
         data.unread[1] = listOf(message(1, false, "", 100, kind = MessageKind.CALL))

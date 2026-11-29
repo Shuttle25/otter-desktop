@@ -20,6 +20,8 @@ interface Autostart {
     fun isEnabled(): Boolean
     /** Blocking; throws when the file or the registry value cannot be written. */
     fun setEnabled(on: Boolean)
+    /** At start, when on: rewrites the entry if it names another launcher (the app was moved or reinstalled elsewhere). */
+    fun refresh() {}
 
     companion object {
         val NONE: Autostart = object : Autostart {
@@ -50,6 +52,11 @@ class LinuxAutostart(configHome: File, private val launcher: String?) : Autostar
     val file = File(File(configHome, "autostart"), FILE_NAME)
     override val available: Boolean get() = launcher != null
     override fun isEnabled() = file.isFile
+
+    override fun refresh() {
+        val exe = launcher ?: return
+        if (file.isFile && runCatching { file.readText() }.getOrNull() != desktopEntry(exe)) setEnabled(true)
+    }
 
     override fun setEnabled(on: Boolean) {
         if (!on) { Files.deleteIfExists(file.toPath()); return }
@@ -100,6 +107,11 @@ class LinuxAutostart(configHome: File, private val launcher: String?) : Autostar
 class WindowsAutostart(private val launcher: String?, private val key: RunKey) : Autostart {
     override val available: Boolean get() = launcher != null
     override fun isEnabled() = key.get(VALUE) != null
+    override fun refresh() {
+        val exe = launcher ?: return
+        val v = key.get(VALUE) ?: return
+        if (v != runValue(exe)) key.set(VALUE, runValue(exe))
+    }
     override fun setEnabled(on: Boolean) {
         if (on) key.set(VALUE, runValue(launcher ?: error("no installed launcher"))) else key.delete(VALUE)
     }

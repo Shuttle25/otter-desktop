@@ -16,7 +16,7 @@ fun interface CommandRunner {
         val PROCESS = CommandRunner { args ->
             runCatching {
                 val p = ProcessBuilder(args).redirectErrorStream(false).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-                val out = p.inputStream.bufferedReader().readText()
+                val out = p.inputStream.bufferedReader().readText() // until the process ends: gdbus calls carry --timeout
                 if (!p.waitFor(5, TimeUnit.SECONDS)) { p.destroyForcibly(); null } else if (p.exitValue() == 0) out else null
             }.getOrNull()
         }
@@ -36,6 +36,8 @@ class FreedesktopNotifications(
     private val onClick: (Long) -> Unit,
     private val runner: CommandRunner = CommandRunner.PROCESS,
     private val monitor: Boolean = true,
+    /** Whether the service reads bodies as markup; null = ask it once (`GetCapabilities`, `body-markup`). */
+    private var markup: Boolean? = null,
 ) : NotificationSink, Closeable {
     /** Chat → the service's notification id. */
     private val ids = ConcurrentHashMap<Long, Long>()
@@ -46,7 +48,8 @@ class FreedesktopNotifications(
     init { if (monitor) startMonitor() }
 
     override fun show(key: Long, title: String, body: String) = submit {
-        val out = runner.run(notifyArgs(appName, ids[key] ?: 0, iconPath.orEmpty(), title, body)) ?: run { log.warning("Notify failed"); return@submit }
+        val m = markup ?: hasBodyMarkup(runner).also { markup = it }
+        val out = runner.run(notifyArgs(appName, ids[key] ?: 0, iconPath.orEmpty(), title, body, m)) ?: run { log.warning("Notify failed"); return@submit }
         parseId(out)?.let { ids[key] = it }
     }
 
@@ -108,20 +111,24 @@ class FreedesktopNotifications(
         private val CLOSED = Regex("""\.NotificationClosed \(uint32 (\d+),""")
         private val ID = Regex("""\(uint32 (\d+),\)""")
 
+        /** `gdbus call` to the service; `--timeout`: a call never waits on a stuck service for long (the reader blocks until gdbus ends). */
+        private fun call(method: String, vararg args: String) = listOf(GDBUS, "call", "--session", "--timeout", "$CALL_TIMEOUT_S",
+            "--dest", DEST, "--object-path", PATH, "--method", "$DEST.$method") + args
+        const val CALL_TIMEOUT_S = 5
+
         /** Whether the session bus has a notification service (and `gdbus` runs). Blocking. */
-        fun available(runner: CommandRunner = CommandRunner.PROCESS): Boolean =
-            runner.run(listOf(GDBUS, "call", "--session", "--dest", DEST, "--object-path", PATH,
-                "--method", "$DEST.GetServerInformation")) != null
+        fun available(runner: CommandRunner = CommandRunner.PROCESS): Boolean = runner.run(call("GetServerInformation")) != null
+
+        /** `GetCapabilities` lists `body-markup` (GNOME, KDE): then a body's `<`, `>`, `&` must be escaped. Blocking. */
+        fun hasBodyMarkup(runner: CommandRunner): Boolean = runner.run(call("GetCapabilities"))?.contains("'body-markup'") == true
 
         /** `Notify(app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout)`; every text a GVariant literal. */
-        fun notifyArgs(appName: String, replaces: Long, icon: String, title: String, body: String): List<String> = listOf(
-            GDBUS, "call", "--session", "--dest", DEST, "--object-path", PATH, "--method", "$DEST.Notify",
-            gvString(appName), replaces.toString(), gvString(icon), gvString(title), gvString(markupEscape(body)),
-            "['default', 'Open']", "{'category': <'im.received'>}", "int32 -1", // a bare -1 would read as an option
-        )
+        fun notifyArgs(appName: String, replaces: Long, icon: String, title: String, body: String, markup: Boolean = true): List<String> =
+            call("Notify", gvString(appName), replaces.toString(), gvString(icon), gvString(title),
+                gvString(if (markup) markupEscape(body) else body),
+                "['default', 'Open']", "{'category': <'im.received'>}", "int32 -1") // a bare -1 would read as an option
 
-        fun closeArgs(id: Long) = listOf(GDBUS, "call", "--session", "--dest", DEST, "--object-path", PATH,
-            "--method", "$DEST.CloseNotification", id.toString())
+        fun closeArgs(id: Long) = call("CloseNotification", id.toString())
 
         /** `Notify` answers `(uint32 42,)`. */
         fun parseId(out: String): Long? = ID.find(out)?.groupValues?.get(1)?.toLongOrNull()

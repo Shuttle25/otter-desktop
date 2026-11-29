@@ -80,6 +80,8 @@ data class AlertContent(val title: String, val lines: List<String>) {
 
     companion object {
         const val MAX_LINES = 6
+        /** A line longer than this ends in «…»: a long message would not fit a notification (nor a command line). */
+        const val MAX_LINE = 300
         private val SHOWN = setOf(MessageKind.TEXT, MessageKind.PHOTO, MessageKind.NEWS, MessageKind.LOCATION, MessageKind.FILE)
 
         /**
@@ -88,7 +90,7 @@ data class AlertContent(val title: String, val lines: List<String>) {
          * is «Имя: текст» ([names] by sender id hex, the chat's title when unknown).
          */
         fun build(title: String, group: Boolean, messages: List<MessageEntity>, names: Map<String, String>, labels: AlertLabels) =
-            AlertContent(title, messages.filter { !it.outgoing && it.kind in SHOWN }.sortedBy { it.sentMs }.takeLast(MAX_LINES).map { m ->
+            AlertContent(cap(title), messages.filter { !it.outgoing && it.kind in SHOWN }.sortedBy { it.sentMs }.takeLast(MAX_LINES).map { m ->
                 val text = when (m.kind) {
                     MessageKind.PHOTO -> if (m.body.isBlank()) labels.photo else "${labels.photo}: ${m.body}"
                     MessageKind.LOCATION -> if (isLive(m.systemData)) labels.live else labels.location
@@ -96,8 +98,10 @@ data class AlertContent(val title: String, val lines: List<String>) {
                     MessageKind.NEWS -> NewsText.of(m.systemData, labels.language) ?: m.body
                     else -> m.body
                 }
-                if (group) "${names[m.senderId.hex()] ?: title}: $text" else text
+                cap(if (group) "${names[m.senderId.hex()] ?: title}: $text" else text)
             })
+
+        fun cap(line: String): String = if (line.length <= MAX_LINE) line else line.take(MAX_LINE - 1).trimEnd() + "…"
 
         private fun fileLine(m: MessageEntity, fileLabel: String): String {
             val name = m.systemData?.let { runCatching { FileShare.parseFrom(it).name }.getOrNull() }?.takeIf { it.isNotBlank() } ?: fileLabel
@@ -157,14 +161,19 @@ class Notifier(
         }
         if (content.lines.isEmpty()) return@withContext
         if (data.conversation(cid)?.muted == true) return@withContext // muted while the content was being built
-        val hidden = preview() == NotificationPreview.HIDDEN || (lockOn() && !news)
-        if (hidden) sink.show(cid, l.publicTitle, l.publicText) else sink.show(cid, content.title, content.body)
+        // with [hideAll]: a lock turned on now either is seen here or takes back what this posts (the sinks keep call order)
+        synchronized(gate) {
+            val hidden = preview() == NotificationPreview.HIDDEN || (lockOn() && !news)
+            if (hidden) sink.show(cid, l.publicTitle, l.publicText) else sink.show(cid, content.title, content.body)
+        }
     }
+
+    private val gate = Any()
 
     override fun onRead(conversationId: Long) = sink.close(conversationId)
 
     /** The app lock was just turned on: notifications already shown may carry names and text. */
-    fun hideAll() = sink.closeAll()
+    fun hideAll() = synchronized(gate) { sink.closeAll() }
 
     companion object { private val log = Logger.getLogger("Notifier") }
 }

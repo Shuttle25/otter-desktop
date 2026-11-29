@@ -82,7 +82,7 @@ object OtterIcons {
 
 /**
  * D155: the tray icon (AWT [SystemTray]: the notification area on Windows, an XEmbed tray on Linux) with «Открыть» and
- * «Выйти». A left click shows or hides the window; the icon carries the unread badge. [notify] shows a balloon
+ * «Выйти». A left click shows or hides the window (Windows: shows it); the icon carries the unread badge. [notify] shows a balloon
  * (Windows; on Linux the freedesktop service is used instead); a click on the balloon opens its chat.
  * Build on the AWT thread only when [supported].
  */
@@ -98,6 +98,7 @@ class TrayController(
     private val base = OtterIcons.forSize(size) ?: BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
     private val icon = TrayIcon(TrayBadge.render(base, size, 0), "Otter")
     @Volatile private var balloonChat: Long? = null
+    @Volatile private var balloonAt = 0L
 
     init {
         icon.isImageAutoSize = false
@@ -107,13 +108,18 @@ class TrayController(
             add(MenuItem(quitLabel).apply { addActionListener { onQuit() } })
         }
         icon.addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) { if (e.button == MouseEvent.BUTTON1 && e.clickCount == 1) onToggle() }
+            override fun mouseClicked(e: MouseEvent) {
+                if (e.button != MouseEvent.BUTTON1 || e.clickCount != 1) return
+                // Windows: a click opens (a double click is two of them, a toggle would undo itself); Linux: shows or hides
+                if (WINDOWS) onOpen() else onToggle()
+            }
         })
-        // a click on the balloon is an action; so is a double click on the icon (Windows) and, on Linux, every left
-        // click (already a toggle above: showing here would undo the hide)
+        // a click on a recent balloon opens its chat; other actions (a double click, every left click on Linux) are
+        // already handled above
         icon.addActionListener {
-            val chat = balloonChat
-            if (chat != null) { balloonChat = null; onOpenChat(chat) } else if (WINDOWS) onOpen()
+            val chat = balloonChat?.takeIf { System.currentTimeMillis() - balloonAt < BALLOON_MS }
+            balloonChat = null
+            if (chat != null) onOpenChat(chat)
         }
         tray.add(icon)
     }
@@ -125,6 +131,7 @@ class TrayController(
 
     override fun show(key: Long, title: String, body: String) = EventQueue.invokeLater {
         balloonChat = key
+        balloonAt = System.currentTimeMillis()
         icon.displayMessage(title, body, TrayIcon.MessageType.NONE)
     }
     /** A balloon can't be taken back; a later click just won't open a chat that was read meanwhile. */
@@ -135,6 +142,8 @@ class TrayController(
 
     companion object {
         private val log = Logger.getLogger("TrayController")
+        /** A balloon is gone from the screen by then: a later action is no click on it. */
+        const val BALLOON_MS = 15_000L
         private val WINDOWS = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
 
         /** Whether this desktop shows tray icons (false on GNOME without the AppIndicator extension). */

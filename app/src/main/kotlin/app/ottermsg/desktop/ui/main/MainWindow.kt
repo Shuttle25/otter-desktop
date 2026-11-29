@@ -199,15 +199,17 @@ fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit, p
  */
 @Composable
 private fun Notifications(component: DesktopComponent, prefs: DesktopPrefs, shell: AppShell) {
-    DisposableEffect(component) {
-        val alerts = component.messageAlerts()
-        val notifier = Notifier(DatabaseAlertData(component.database()), shell,
+    val notifier = remember(component) {
+        Notifier(DatabaseAlertData(component.database()), shell,
             enabled = { component.settings().notificationsEnabled() }, preview = { prefs.preview.value },
             lockOn = { component.appLock().enabled.value }, active = component.activeConversation(), visibility = component.appVisibility())
+    }
+    DisposableEffect(notifier) {
+        val alerts = component.messageAlerts()
         alerts.listener = notifier
         onDispose { if (alerts.listener === notifier) alerts.listener = null; shell.unread.value = 0 }
     }
-    LaunchedEffect(component) { component.appLock().enabled.collect { if (it) shell.closeAll() } }
+    LaunchedEffect(notifier) { component.appLock().enabled.collect { if (it) notifier.hideAll() } }
     LaunchedEffect(component) { component.messages().observeSummaries().collect { shell.unread.value = TrayBadge.total(it) } }
 }
 

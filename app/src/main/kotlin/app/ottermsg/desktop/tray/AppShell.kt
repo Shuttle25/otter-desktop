@@ -2,6 +2,7 @@ package app.ottermsg.desktop.tray
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.util.concurrent.atomic.AtomicReference
 
 /** A chat to open once the main window shows its chats (a notification was clicked; it may be behind the app lock). */
 class ChatOpener {
@@ -18,7 +19,8 @@ class ChatOpener {
  * unread count the tray icon and the window title show.
  */
 class AppShell : NotificationSink {
-    @Volatile var target: NotificationSink = NotificationSink.NONE
+    /** The probe thread (freedesktop) and the tray icon both install themselves: an [AtomicReference], never a plain var. */
+    val target = AtomicReference(NotificationSink.NONE)
     val opener = ChatOpener()
     val unread = MutableStateFlow(0)
     /**
@@ -28,7 +30,7 @@ class AppShell : NotificationSink {
      */
     val shown = MutableStateFlow(true)
 
-    override fun show(key: Long, title: String, body: String) = target.show(key, title, body)
-    override fun close(key: Long) = target.close(key)
-    override fun closeAll() = target.closeAll()
+    override fun show(key: Long, title: String, body: String) = target.get().show(key, title, body)
+    override fun close(key: Long) = target.get().close(key)
+    override fun closeAll() = target.get().closeAll()
 }
