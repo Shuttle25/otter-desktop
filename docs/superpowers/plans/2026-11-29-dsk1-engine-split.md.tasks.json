@@ -1,0 +1,84 @@
+{
+  "planPath": "docs/superpowers/plans/2026-11-29-dsk1-engine-split.md",
+  "tasks": [
+    {
+      "id": 0,
+      "subject": "Task 0: Branch and baseline",
+      "status": "pending",
+      "description": "**Goal:** A worktree on the latest `otter-android` main (with M13 merged), plus a recorded baseline to compare\n\nSee plan section 'Task 0: Branch and baseline'.\n\n```json:metadata\n{\"files\": [\"~/Documents/Projects/OttterMSG/otter-android-dsk1/docs/dsk1-baseline.md\"], \"verifyCommand\": \"`cat docs/dsk1-baseline.md` → all five items filled in.\", \"acceptanceCriteria\": [\"`otter-android` main contains the M13 merge. If not, stop and report: DSK1 must start after M13 is merged.\", \"Worktree `otter-android-dsk1` exists on new branch `dsk1-split`.\", \"Baseline file records:\"]}\n```"
+    },
+    {
+      "id": 1,
+      "subject": "Task 1: `core:database` — Android folder, `tx` seam, JVM module",
+      "status": "pending",
+      "description": "**Goal:** `core:database` builds for the phone exactly as before, and a new `core:database-jvm` module compiles the\n\nSee plan section 'Task 1: `core:database` — Android folder, `tx` seam, JVM module'.\n\n```json:metadata\n{\"files\": [\"~/Documents/Projects/OttterMSG/otter-desktop/docs/superpowers/specs/2026-11-29-dsk-desktop-design.md\", \"core/database-jvm/build.gradle.kts\", \"core/database-jvm/src/jvm/kotlin/app/ottermsg/core/database/JvmDatabases.kt\", \"core/database-jvm/src/jvm/kotlin/app/ottermsg/core/database/Tx.kt\", \"core/database-jvm/src/test/kotlin/app/ottermsg/core/database/JvmDatabaseTest.kt\", \"core/database/build.gradle.kts\", \"core/database/src/android/kotlin/app/ottermsg/core/database/Tx.kt\", \"core/database/src/android/kotlin/app/ottermsg/core/database/di/DatabaseModule.kt\", \"core/database/src/android/kotlin/app/ottermsg/core/database/key/KeystoreKeyWrapper.kt\", \"core/database/src/main/kotlin/app/ottermsg/core/database/di/DatabaseModule.kt\", \"core/database/src/main/kotlin/app/ottermsg/core/database/key/KeystoreKeyWrapper.kt\", \"core:database\", \"core:database-jvm\", \"gradle/libs.versions.toml\", \"settings.gradle.kts\"], \"verifyCommand\": \"`$G :core:database:testDebugUnitTest :core:database-jvm:test :app:assembleDebug` → BUILD SUCCESSFUL\", \"acceptanceCriteria\": [\"`core/database/src/main/kotlin` has no file importing `android.*`, `androidx.room.Room`, `androidx.room.withTransaction`, `dagger.hilt.*` or `net.zetetic.*`.\", \"The phone's `core:database` unit tests pass unchanged, and the schema `13.json` sha256 equals the baseline.\", \"`:core:database-jvm:test` passes. It opens an in-memory `OtterDatabase` with the bundled SQLite driver,\", \"The spec's DSK1 section describes the source-set split and no longer says Kotlin Multiplatform.\"]}\n```",
+      "blockedBy": [
+        0
+      ]
+    },
+    {
+      "id": 2,
+      "subject": "Task 2: `core:data` — every transaction through `tx`",
+      "status": "pending",
+      "description": "**Goal:** Shared engine code stops using Android-only `androidx.room.withTransaction`, with the same behaviour on the\n\nSee plan section 'Task 2: `core:data` — every transaction through `tx`'.\n\n```json:metadata\n{\"files\": [\"core/data/src/main/kotlin\"], \"verifyCommand\": \"`$G :core:data:testDebugUnitTest` → BUILD SUCCESSFUL, test count = baseline\", \"acceptanceCriteria\": [\"`grep -rl \\\"androidx.room.withTransaction\\\" core/data/src/main` prints nothing.\", \"Each `db.withTransaction {` became `db.tx {`, and each `import androidx.room.withTransaction` became `import app.ottermsg.core.database.tx`. Nothing else in those files changed (check with `git diff --stat` and `git diff -U0`).\", \"All `core:data` unit tests pass with the same count as the baseline.\"]}\n```",
+      "blockedBy": [
+        1
+      ]
+    },
+    {
+      "id": 3,
+      "subject": "Task 3: `core:data` — Android folder, app directories, network and foreground seams",
+      "status": "pending",
+      "description": "**Goal:** The engine stops using `Context`, `ConnectivityManager`, `TelephonyManager` and the lifecycle library\n\nSee plan section 'Task 3: `core:data` — Android folder, app directories, network and foreground seams'.\n\n```json:metadata\n{\"files\": [\"app/src/main/java/app/ottermsg/OtterApp.kt\", \"core/data/build.gradle.kts\", \"core/data/src/android/kotlin/app/ottermsg/core/data/di/DataModule.kt\", \"core/data/src/android/kotlin/app/ottermsg/core/data/platform/AndroidAppDirs.kt\", \"core/data/src/main/kotlin/app/ottermsg/core/data/backup/BackupManager.kt\", \"core/data/src/main/kotlin/app/ottermsg/core/data/media/MediaFiles.kt\", \"core/data/src/main/kotlin/app/ottermsg/core/data/platform/AppDirs.kt\", \"core/data/src/test\"], \"verifyCommand\": \"`$G :core:data:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug` → BUILD SUCCESSFUL\", \"acceptanceCriteria\": [\"None of these files under `core/data/src/main/kotlin` import `android.*`, `androidx.lifecycle.*` or `dagger.hilt.*`: `MediaFiles.kt`, `BackupManager.kt`, `NetworkInfo.kt`, `CurrentNetwork.kt`, `NetworkMonitor.kt`, `ForegroundSync.kt`.\", \"Each Android implementation's body is the old code moved verbatim. The review compares them with `git diff -M` and `git show main:<old path>`.\", \"`OtterApp` registers `ForegroundSyncObserver(foregroundSync)` where it registered `foregroundSync` before, and nothing else in `OtterApp` changes.\", \"All `core:data` and `app` unit tests pass with baseline counts, plus the new `ForegroundSyncObserverTest`.\"]}\n```",
+      "blockedBy": [
+        2
+      ]
+    },
+    {
+      "id": 4,
+      "subject": "Task 4: `core:data` — picture and metadata seams",
+      "status": "pending",
+      "description": "**Goal:** The engine stops using `BitmapFactory`, `ExifInterface` and `MimeTypeMap` directly. Photo preparation,\n\nSee plan section 'Task 4: `core:data` — picture and metadata seams'.\n\n```json:metadata\n{\"files\": [\"core/data/src/android/kotlin/app/ottermsg/core/data/media/AndroidThumbDecoder.kt\", \"core/data/src/main/kotlin/app/ottermsg/core/data/media/ThumbDecoder.kt\"], \"verifyCommand\": \"`$G testDebugUnitTest :app:assembleDebug` → BUILD SUCCESSFUL\", \"acceptanceCriteria\": [\"`grep -rn \\\"android\\\\.\\\\|androidx\\\\.exifinterface\\\" core/data/src/main/kotlin/app/ottermsg/core/data/media/{PhotoPrep,ExifStripper,FileShareCheck,IncomingAttachments,FileNames}.kt` prints nothing.\", \"`AndroidPhotoPrep`, `AndroidExifStripper` and `AndroidThumbDecoder` contain the old method bodies verbatim. The review checks with `git diff -M` against `main`.\", \"Every place that used `FileShareCheck()` with defaults now gets the injected instance (Hilt `@Provides`). Call sites that are `object` functions take a `FileShareCheck` parameter without a default, and the callers pass the injected one.\", \"All `core:data`, `app` and `feature:*` unit tests pass with baseline counts (+1 from Task 3).\"]}\n```",
+      "blockedBy": [
+        3
+      ]
+    },
+    {
+      "id": 5,
+      "subject": "Task 5: `core:data` — picked files and the file/photo stores",
+      "status": "pending",
+      "description": "**Goal:** The engine's file sending and file transfers stop using `Uri`, `ContentResolver`, `Bitmap` and MediaStore.\n\nSee plan section 'Task 5: `core:data` — picked files and the file/photo stores'.\n\n```json:metadata\n{\"files\": [\"core/data/src/android/kotlin/app/ottermsg/core/data/media/UriPickedFile.kt\", \"core/data/src/main/kotlin/app/ottermsg/core/data/media/FileTransfers.kt\", \"core/data/src/main/kotlin/app/ottermsg/core/data/media/GallerySink.kt\", \"core/data/src/main/kotlin/app/ottermsg/core/data/media/PickedFile.kt\"], \"verifyCommand\": \"`$G testDebugUnitTest lintDebug :app:assembleDebug` → BUILD SUCCESSFUL\", \"acceptanceCriteria\": [\"After this task, `grep -rln \\\"^import android\\\\.\\\\|^import androidx\\\\.\\\\(lifecycle\\\\|exifinterface\\\\|core\\\\)\\\\|android\\\\.[a-z]*\\\\.[A-Z]\\\" core/data/src/main/kotlin` prints nothing.\", \"`MediaRepository`'s download, cancel and observe behaviour is the old code moved verbatim into `FileTransfers`, which `MediaRepository` calls. Reviewers diff the moved methods against `main`.\", \"`UriPickedFile` returns the same name and size as the old `queryNameAndSize`, with the same fallbacks, and opens the stream the same way.\", \"Features still call the `FileStore` / `PhotoStore` / `FileSender` APIs they used. The only feature change is\", \"All unit tests pass with baseline counts (+1).\"]}\n```",
+      "blockedBy": [
+        4
+      ]
+    },
+    {
+      "id": 6,
+      "subject": "Task 6: `core:data-jvm` — the engine builds and runs on desktop JVM",
+      "status": "pending",
+      "description": "**Goal:** A plain-JVM module compiles all of `core/data/src/main/kotlin` against `core:database-jvm`, and runs the\n\nSee plan section 'Task 6: `core:data-jvm` — the engine builds and runs on desktop JVM'.\n\n```json:metadata\n{\"files\": [\"core/data-jvm/build.gradle.kts\", \"core/data-jvm/jvm-tests.txt\", \"core/data-jvm/src/jvm/kotlin/app/ottermsg/core/data/platform/JvmAppDirs.kt\", \"core/data-jvm/src/test/kotlin/app/ottermsg/core/data/JvmEngineSmokeTest.kt\", \"core/data/src/main/kotlin\", \"core:database-jvm\", \"settings.gradle.kts\"], \"verifyCommand\": \"`$G :core:data-jvm:test` → BUILD SUCCESSFUL, tests > 1\", \"acceptanceCriteria\": [\"`:core:data-jvm:compileKotlin` succeeds. This proves the shared engine has no Android references.\", \"`:core:data-jvm:test` runs the smoke test and every `core/data/src/test` file listed in `jvm-tests.txt`. That list is every test file with no reference to Robolectric, `ApplicationProvider`, `android.` or `androidx.test`.\", \"The smoke test builds `MediaFiles(JvmAppDirs(tmp))` and an in-memory `OtterDatabase`, inserts the parts of a FILE message with `IncomingAttachments.insertParts`, and reads them back through `attachmentDao()`.\"]}\n```",
+      "blockedBy": [
+        5
+      ]
+    },
+    {
+      "id": 7,
+      "subject": "Task 7: Version, full checks, and proof the phone did not change",
+      "status": "pending",
+      "description": "**Goal:** Evidence that DSK1 changed nothing for phone users: full tests and lint, an unchanged schema, an in-place\n\nSee plan section 'Task 7: Version, full checks, and proof the phone did not change'.\n\n```json:metadata\n{\"files\": [\"app/build.gradle.kts\", \"docs/dsk1-manual-test.md\"], \"verifyCommand\": \"`cat docs/dsk1-manual-test.md` → rows 1–7 PASS with dates; then owner rows 8–10 with \\\"—\\\"\", \"acceptanceCriteria\": [\"`$G testDebugUnitTest lintDebug :core:database-jvm:test :core:data-jvm:test --continue` succeeds. Counts are the baseline +1 (Robolectric), plus the JVM tests.\", \"The schema `13.json` sha256 equals the baseline, and no `14.json` exists.\", \"Emulator rows in `docs/dsk1-manual-test.md` all PASS:\", \"No crash in `logcat -b crash`. No WARN/ERROR in the throwaway node logs related to the app.\"]}\n```",
+      "blockedBy": [
+        6
+      ]
+    },
+    {
+      "id": 8,
+      "subject": "Task 8: Final review, release build, hand-over (do NOT stop to ask before the build)",
+      "status": "pending",
+      "description": "**Goal:** A reviewed branch, a signed phone APK in `otter-server/dist`, a release log, and the rollout commands\n\nSee plan section 'Task 8: Final review, release build, hand-over (do NOT stop to ask before the build)'.\n\n```json:metadata\n{\"files\": [\"~/Documents/Projects/OttterMSG/otter-server/dist/news/<version>.md\", \"~/Documents/Projects/OttterMSG/otter-server/dist/otter-app_<version>.apk\"], \"verifyCommand\": \"`apksigner verify --print-certs dist/otter-app_<version>.apk | grep -m1 SHA-256` → `bb8b806c…6153d`\", \"acceptanceCriteria\": [\"A whole-branch review (`git diff main...dsk1-split`) confirms every moved Android body is verbatim, and that\", \"The release APK is signed with the release certificate `bb8b806c…6153d`, arm64-v8a only, and has the new versionCode.\", \"The release log has the sha256, cert, commits, test counts and emulator results.\", \"Hand-over gives the APK path, the sha256 and the rollout commands. Nothing is merged or pushed.\"]}\n```",
+      "blockedBy": [
+        7
+      ]
+    }
+  ],
+  "lastUpdated": "2026-11-29T12:00:00Z"
+}
