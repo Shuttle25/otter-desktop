@@ -78,6 +78,9 @@ private fun scheme(p: OtterPalette, dark: Boolean) = (if (dark) darkColorScheme(
     primaryContainer = Color(p.outgoingContainer), onPrimaryContainer = Color(p.onOutgoingContainer),
     outline = Color(p.outline), outlineVariant = Color(p.divider),
     error = Color(p.error), errorContainer = Color(p.errorContainer), onErrorContainer = Color(p.error),
+    // dialogs and menus sit on the palette's surface, not Material's default purple-tinted containers
+    surfaceContainerLowest = Color(p.surface), surfaceContainerLow = Color(p.surface), surfaceContainer = Color(p.surface),
+    surfaceContainerHigh = Color(p.surface), surfaceContainerHighest = Color(p.surfaceVariant),
 )
 
 /**

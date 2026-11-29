@@ -99,7 +99,7 @@ fun Conversation(
             !ui.isNews -> ComposerNotice(stringResource(Res.string.conv_not_member))
         }
     }
-    LaunchedEffect(model, ui.canWrite) { if (ui.canWrite) runCatching { composerFocus.requestFocus() } }
+    LaunchedEffect(model, ui.loaded && ui.canWrite) { if (ui.loaded && ui.canWrite) runCatching { composerFocus.requestFocus() } }
     confirmDelete?.let { id ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },

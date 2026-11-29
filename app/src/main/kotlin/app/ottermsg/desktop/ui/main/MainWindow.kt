@@ -213,7 +213,10 @@ fun MainContent(
         if (panelOpen && conv != null && overlay) {
             Surface(shadowElevation = 8.dp, tonalElevation = 2.dp,
                 modifier = Modifier.align(Alignment.CenterEnd).widthIn(max = PANEL_WIDTH).fillMaxWidth().fillMaxHeight().testTag("right_panel")) {
-                panel(conv) { panelOpen = false }
+                Row {
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Box(Modifier.weight(1f)) { panel(conv) { panelOpen = false } }
+                }
             }
         }
     }
