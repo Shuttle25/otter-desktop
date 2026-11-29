@@ -1,5 +1,13 @@
 package app.ottermsg.desktop.ui.main
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
@@ -239,9 +247,22 @@ private fun ConversationHeader(ui: ConversationUi, onBack: (() -> Unit)?, panelO
 @Composable
 private fun Messages(ui: ConversationUi, model: ConversationModel, actions: BubbleActions) {
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val reversed = remember(ui.items) { ui.items.asReversed() } // reverseLayout: index 0 is the newest
+    val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
+    // the phone's counter: new incoming messages while scrolled up show on the «↓ N» button instead of moving the list
+    var newWhileAway by remember { mutableIntStateOf(0) }
+    var lastSeenIncoming by remember { mutableStateOf(ui.lastIncomingId) }
     LaunchedEffect(model) { model.sent.collect { listState.scrollToItem(0) } }
-    LaunchedEffect(ui.lastIncomingId) { if (listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0) }
+    LaunchedEffect(ui.lastIncomingId) {
+        if (ui.lastIncomingId != lastSeenIncoming) {
+            newWhileAway = awayCountAfterIncoming(newWhileAway, atBottom)
+            if (atBottom) listState.animateScrollToItem(0)
+            lastSeenIncoming = ui.lastIncomingId
+        }
+    }
+    LaunchedEffect(atBottom) { if (atBottom) newWhileAway = 0 }
+    Box(Modifier.fillMaxSize()) {
     if (ui.loaded && ui.items.isEmpty()) {
         EmptyState(stringResource(Res.string.conv_empty_title), if (ui.canWrite) stringResource(Res.string.conv_empty_text) else "",
             art = Res.drawable.otter_empty_chat)
@@ -267,7 +288,19 @@ private fun Messages(ui: ConversationUi, model: ConversationModel, actions: Bubb
             }
         }
     }
+    if (!atBottom) {
+        SmallFloatingActionButton(onClick = { scope.launch { listState.animateScrollToItem(0) } },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(Dimens.s16).testTag("jump_down")) {
+            BadgedBox(badge = { if (newWhileAway > 0) Badge { Text("$newWhileAway", modifier = Modifier.testTag("jump_count")) } }) {
+                Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = stringResource(Res.string.conv_jump))
+            }
+        }
+    }
+    }
 }
+
+/** The «↓ N» count after a new incoming message: reset at the bottom (the list follows), else one more. */
+internal fun awayCountAfterIncoming(count: Int, atBottom: Boolean): Int = if (atBottom) 0 else count + 1
 
 /** True for the key press that sends: Enter without Shift (Ctrl/Alt+Enter are left alone too). */
 internal fun isSendKey(key: Key, shift: Boolean, ctrl: Boolean, alt: Boolean) =

@@ -1,5 +1,6 @@
 package app.ottermsg.desktop
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -16,6 +17,13 @@ import app.ottermsg.desktop.platform.DesktopDirs
 import app.ottermsg.desktop.ui.AppModel
 import app.ottermsg.desktop.ui.AppRoot
 import app.ottermsg.desktop.ui.HostEngine
+import app.ottermsg.desktop.ui.main.AppWork
+import app.ottermsg.desktop.ui.main.LocalWindowKeys
+import app.ottermsg.desktop.ui.main.WindowKeys
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
 import app.ottermsg.desktop.ui.theme.OtterTheme
 import java.awt.Dimension
 import java.awt.Frame
@@ -69,9 +77,13 @@ fun main() {
         val store = if (opts.useOsKeyStore) DesktopKeys.chooseStore(d.dataRoot) else null
         EngineHost(d, store, opts.allowPlaintext, VERSION_CODE)
     }
+    // sends and draft saves outlive the window: drained below before the engine stops, cancelled after it stopped
+    val work = AppWork(CoroutineScope(SupervisorJob() + Dispatchers.Main))
+    val windowKeys = WindowKeys()
     application(exitProcessOnExit = false) {
         val state: WindowState = rememberWindowState(size = DpSize(1100.dp, 720.dp))
-        Window(onCloseRequest = ::exitApplication, state = state, title = "Otter") {
+        Window(onCloseRequest = ::exitApplication, state = state, title = "Otter",
+            onPreviewKeyEvent = windowKeys::onPreview, onKeyEvent = windowKeys::onKey) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(480, 600) }
             LaunchedEffect(instance) {
                 instance.showRequests.collect {
@@ -83,11 +95,16 @@ fun main() {
             }
             val scope = rememberCoroutineScope()
             val model = remember { AppModel(engine, scope) }
-            OtterTheme { AppRoot(model, scope, onQuit = ::exitApplication) }
+            CompositionLocalProvider(LocalWindowKeys provides windowKeys) {
+                OtterTheme { AppRoot(model, scope, onQuit = ::exitApplication, work = work) }
+            }
         }
     }
+    // the open chat's unsaved draft and any send still in flight, before the engine goes (bounded)
+    if (!runBlocking { work.finish() }) log.warning("quit: pending sends or drafts did not finish in time")
     OpenFiles.clear() // D156: decrypted copies of opened files never outlive the app
     try { engine.stop() } catch (e: Exception) { log.log(Level.WARNING, "engine stop", e) }
+    work.close()
     instance.close()
     exitProcess(0)
 }

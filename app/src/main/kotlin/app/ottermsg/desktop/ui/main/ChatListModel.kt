@@ -9,7 +9,9 @@ import app.ottermsg.proto.v1.GroupEvent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -120,6 +122,12 @@ fun chatRows(list: List<ConversationSummary>, nowMs: Long, zone: ZoneId, locale:
     }
 }
 
+/** Milliseconds from [nowMs] to the next local midnight in [zone] (at least 1). */
+fun msToNextMidnight(nowMs: Long, zone: ZoneId): Long {
+    val next = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    return (next - nowMs).coerceAtLeast(1)
+}
+
 sealed interface ChatListState {
     data object Loading : ChatListState
     data object Empty : ChatListState
@@ -165,7 +173,12 @@ class ChatListModel(
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query
 
-    private val rows: Flow<List<ChatRow>?> = combine(source.summaries(), names) { list, n ->
+    /** Ticks at every local midnight, so «HH:mm» of yesterday's chats turns into «d MMM». */
+    private val midnights: Flow<Unit> = flow {
+        while (true) { emit(Unit); delay(msToNextMidnight(now(), zone)) }
+    }
+
+    private val rows: Flow<List<ChatRow>?> = combine(source.summaries(), names, midnights) { list, n, _ ->
         chatRows(list, now(), zone, locale(), n) as List<ChatRow>?
     }.onStart { emit(null) }
 

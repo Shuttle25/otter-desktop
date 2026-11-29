@@ -64,7 +64,10 @@ class FakeConversationStore(
 
     override fun observeMessages(conversationId: Long): Flow<List<MessageEntity>> = messages
     override fun observeConversation(conversationId: Long): Flow<ConversationEntity?> = conv
+    /** A slow node path: sendText suspends this long before storing. */
+    var sendDelayMs = 0L
     override suspend fun sendText(conversationId: Long, text: String): Long? {
+        if (sendDelayMs > 0) kotlinx.coroutines.delay(sendDelayMs)
         sent += text
         return nextId++
     }

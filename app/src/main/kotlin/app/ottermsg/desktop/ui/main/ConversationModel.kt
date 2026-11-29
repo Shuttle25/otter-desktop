@@ -194,7 +194,8 @@ data class PendingPhoto(val file: File, val temp: Boolean = false)
  * One open conversation (the middle pane): messages, the composer's text with its debounced draft, sending, retry and
  * delete, the mute bell, and reading: while [setVisible] is true the chat is the [ActiveConversation] (no alert for
  * it) and is marked read whenever something new arrives. Photos and files (D156): the send sheets ([pendingPhoto],
- * [pendingFile]), downloads, opening and saving through [media]. Runs in a child of [parent]; [close] when the pane goes.
+ * [pendingFile]), downloads, opening and saving through [media]. Reads run in a child of [parent]; sends and draft
+ * saves run in [work] (app lifetime), so neither closing the chat nor quitting cuts them. [close] when the pane goes.
  */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class ConversationModel(
@@ -208,8 +209,11 @@ class ConversationModel(
     private val draftDebounceMs: Long = DRAFT_DEBOUNCE_MS,
     private val media: ConversationMedia = NoMedia,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val work: AppWork = AppWork(parent),
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
+    /** Quit writes the unsaved draft before the engine stops. */
+    private val unregisterQuit = work.onQuit { flushDraft() }
 
     private class Parts(val conv: ConversationEntity?, val msgs: List<MessageEntity>, val group: GroupView?,
                         val contacts: List<ContactEntity>, val me: ByteArray)
@@ -286,7 +290,7 @@ class ConversationModel(
         val t = _text.value
         if (t.isBlank() || _sending.value) return
         _sending.value = true
-        scope.launch {
+        work.launch { // app lifetime: closing the chat or quitting doesn't cut the send
             try {
                 val id = withContext(io) { store.sendText(conversationId, t.trim()) }
                 if (id != null) {
@@ -321,11 +325,18 @@ class ConversationModel(
         visible.value = v
     }
 
-    /** The pane is gone: no longer active, the unsaved draft written in [parent], reads stopped. */
+    /** Writes the composer's text as the draft now, unless it is already stored (or the stored one isn't read yet). */
+    suspend fun flushDraft() {
+        if (savedDraft == null) return
+        saveDraft(_text.value)
+    }
+
+    /** The pane is gone: no longer active, the unsaved draft written in [work], reads stopped. */
     fun close() {
         setVisible(false)
+        unregisterQuit()
         val t = _text.value
-        if (t != savedDraft && savedDraft != null) parent.launch { saveDraft(t) }
+        if (t != savedDraft && savedDraft != null) work.launch { saveDraft(t) }
         scope.cancel()
     }
 
@@ -378,7 +389,7 @@ class ConversationModel(
         val p = _pendingPhoto.value ?: return
         if (_attachSending.value) return
         _attachSending.value = true
-        val sealing = parent.async {
+        val sealing = work.async {
             runCatching {
                 withContext(io) {
                     if (original) media.sendOriginalPhoto(conversationId, p.file, caption, asIs)
@@ -424,7 +435,7 @@ class ConversationModel(
         val path = _pendingFile.value ?: return
         if (_attachSending.value) return
         _attachSending.value = true
-        val sealing = parent.async {
+        val sealing = work.async {
             runCatching { withContext(io) { media.sendFile(conversationId, PathPickedFile(path), caption) } }
                 .getOrElse { log.log(Level.WARNING, "file not sent: ${it.javaClass.simpleName}"); SendFileResult.Unreadable to null }
         }

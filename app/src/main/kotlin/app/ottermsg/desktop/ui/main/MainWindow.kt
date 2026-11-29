@@ -31,6 +31,11 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
+import java.awt.KeyboardFocusManager
+import java.beans.PropertyChangeListener
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,7 +57,6 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -125,13 +129,51 @@ val SINGLE_BELOW = 600.dp
 val LIST_WIDTH = 320.dp
 val PANEL_WIDTH = 320.dp
 
-/** The signed-in app (DSK2 Task 8). [scope] outlives the window's content (sends, drafts). */
+/** The signed-in app (DSK2 Task 8). [work] outlives the window (sends, drafts; drained on quit). */
 @Composable
-fun MainWindow(component: DesktopComponent, scope: CoroutineScope, onQuit: () -> Unit) {
+fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit) {
     val deps = remember(component) { mainDeps(component) }
     // D156: opened files older than an hour go, at start and every 10 minutes
     LaunchedEffect(deps) { (deps.media as? EngineMedia)?.openFolder?.sweepForever() }
-    MainContent(deps, scope, onQuit)
+    MainContent(deps, work.scope, onQuit, work = work)
+}
+
+/**
+ * The window's key handlers, installed by [MainContent]: [preview] (Ctrl shortcuts) runs before anything in the window,
+ * so they work with nothing focused; [key] (Esc) only when nothing inside used the key (an open menu closes first).
+ */
+class WindowKeys {
+    var preview: ((KeyEvent) -> Boolean)? = null
+    var key: ((KeyEvent) -> Boolean)? = null
+    fun onPreview(e: KeyEvent): Boolean = preview?.invoke(e) ?: false
+    fun onKey(e: KeyEvent): Boolean = key?.invoke(e) ?: false
+}
+
+/** The main window's [WindowKeys]; null (tests) = the shortcuts sit on [MainContent]'s root instead. */
+val LocalWindowKeys = staticCompositionLocalOf<WindowKeys?> { null }
+
+/** Gaps shorter than this between two of the app's windows being active (main window → a dialog) don't count. */
+const val FOCUS_GAP_MS = 250L
+
+/**
+ * True while any of the app's windows is active: the main window or one of its dialogs (Ctrl+K, confirmations and the
+ * send sheets are windows of their own), so opening a dialog doesn't make the open chat «unseen».
+ */
+@Composable
+fun rememberAppFocused(): Boolean {
+    val kfm = remember { KeyboardFocusManager.getCurrentKeyboardFocusManager() }
+    var active by remember { mutableStateOf(kfm.activeWindow != null) }
+    DisposableEffect(kfm) {
+        val l = PropertyChangeListener { active = it.newValue != null }
+        kfm.addPropertyChangeListener("activeWindow", l)
+        onDispose { kfm.removePropertyChangeListener("activeWindow", l) }
+    }
+    var focused by remember { mutableStateOf(active) }
+    LaunchedEffect(active) {
+        if (!active) delay(FOCUS_GAP_MS)
+        focused = active
+    }
+    return focused
 }
 
 /**
@@ -142,9 +184,11 @@ fun MainWindow(component: DesktopComponent, scope: CoroutineScope, onQuit: () ->
 @Composable
 fun MainContent(
     deps: MainDeps, scope: CoroutineScope, onQuit: () -> Unit,
-    focused: Boolean = LocalWindowInfo.current.isWindowFocused,
+    focused: Boolean = rememberAppFocused(),
     panel: @Composable (ConversationModel, onClose: () -> Unit) -> Unit = { m, close -> EmptyPanel(m, close) },
+    work: AppWork = remember(scope) { AppWork(scope) },
 ) {
+    val quit by rememberUpdatedState(onQuit)
     val listScope = rememberCoroutineScope()
     val chats = remember(deps) { ChatListModel(deps.chats, listScope, deps.io) }
     var left by remember { mutableStateOf<LeftPane>(LeftPane.Chats) }
@@ -155,8 +199,13 @@ fun MainContent(
     /** The window's last laid-out width class (the key handler reads it). */
     var single by remember { mutableStateOf(false) }
     val search = remember { FocusRequester() }
-    val conv = remember(selected) { selected?.let { ConversationModel(it, deps.store, scope, deps.active, deps.io, media = deps.media) } }
-    DisposableEffect(conv) { onDispose { conv?.close() } }
+    var conv by remember { mutableStateOf<ConversationModel?>(null) }
+    // the model's coroutines start here, not during composition, and stop when the selection changes
+    DisposableEffect(selected, deps) {
+        val m = selected?.let { ConversationModel(it, deps.store, scope, deps.active, deps.io, media = deps.media, work = work) }
+        conv = m
+        onDispose { m?.close(); if (conv === m) conv = null }
+    }
     LaunchedEffect(focused) { deps.visibility.visible = focused }
     LaunchedEffect(conv, focused) { conv?.setVisible(focused) }
 
@@ -171,19 +220,25 @@ fun MainContent(
         }
         return true
     }
-    fun onKey(e: KeyEvent): Boolean {
-        if (e.type != KeyEventType.KeyDown) return false
-        val ctrl = e.isCtrlPressed || e.isMetaPressed
-        return when {
-            ctrl && e.key == Key.Q -> { onQuit(); true }
-            ctrl && e.key == Key.K -> { quick = true; true }
-            ctrl && e.key == Key.F -> { left = LeftPane.Chats; if (single) selected = null; searchFocusTick++; true }
-            e.key == Key.Escape -> back()
+    fun shortcut(e: KeyEvent): Boolean {
+        if (e.type != KeyEventType.KeyDown || !(e.isCtrlPressed || e.isMetaPressed)) return false
+        return when (e.key) {
+            Key.Q -> { quit(); true }
+            Key.K -> { quick = true; true }
+            Key.F -> { left = LeftPane.Chats; if (single) selected = null; searchFocusTick++; true }
             else -> false
         }
     }
+    fun escape(e: KeyEvent): Boolean = e.type == KeyEventType.KeyDown && e.key == Key.Escape && back()
+    val windowKeys = LocalWindowKeys.current
+    DisposableEffect(windowKeys) {
+        windowKeys?.preview = ::shortcut
+        windowKeys?.key = ::escape
+        onDispose { windowKeys?.preview = null; windowKeys?.key = null }
+    }
+    val rootKeys = if (windowKeys == null) Modifier.onPreviewKeyEvent { shortcut(it) || escape(it) } else Modifier
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).onPreviewKeyEvent(::onKey)
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(rootKeys)
         .testTag("main_window")) {
         val singlePane = maxWidth < SINGLE_BELOW
         SideEffect { single = singlePane }
@@ -199,8 +254,12 @@ fun MainContent(
             }
         }
         val middle: @Composable () -> Unit = {
-            if (conv != null) Conversation(conv, onBack = if (singlePane) ({ selected = null }) else null, panelOpen = panelOpen,
-                onTogglePanel = { panelOpen = !panelOpen })
+            val c = conv
+            // one composition per chat: scroll position, dialogs and focus never carry over to the next one
+            if (c != null) key(c.conversationId) {
+                Conversation(c, onBack = if (singlePane) ({ selected = null }) else null, panelOpen = panelOpen,
+                    onTogglePanel = { panelOpen = !panelOpen })
+            }
             else EmptyState(stringResource(Res.string.main_select_chat), stringResource(Res.string.main_select_chat_text))
         }
         if (singlePane) {
@@ -211,7 +270,7 @@ fun MainContent(
             Box(Modifier.weight(1f).fillMaxHeight()) { middle() }
             if (panelOpen && conv != null && !overlay) {
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Box(Modifier.width(PANEL_WIDTH).fillMaxHeight().testTag("right_panel")) { panel(conv) { panelOpen = false } }
+                Box(Modifier.width(PANEL_WIDTH).fillMaxHeight().testTag("right_panel")) { panel(conv!!) { panelOpen = false } }
             }
         }
         if (panelOpen && conv != null && overlay) {
@@ -219,7 +278,7 @@ fun MainContent(
                 modifier = Modifier.align(Alignment.CenterEnd).widthIn(max = PANEL_WIDTH).fillMaxWidth().fillMaxHeight().testTag("right_panel")) {
                 Row {
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Box(Modifier.weight(1f)) { panel(conv) { panelOpen = false } }
+                    Box(Modifier.weight(1f)) { panel(conv!!) { panelOpen = false } }
                 }
             }
         }
