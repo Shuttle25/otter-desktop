@@ -42,8 +42,21 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "app.ottermsg.desktop.MainKt"
-        nativeDistributions { packageName = "otter-desktop"; packageVersion = appVersion }
+        // DSK3 builds the .deb/.msi (and adds a Windows .ico); here only the app image (createDistributable) and the metadata
+        nativeDistributions {
+            packageName = "otter-desktop"; packageVersion = appVersion
+            vendor = "Otter"; description = "Otter: a private family messenger"
+            // :app:suggestRuntimeModules (java.sql for sqlite-jdbc, jdk.unsupported for protobuf/okio)
+            modules("java.compiler", "java.instrument", "java.naming", "java.sql", "jdk.unsupported")
+            linux { packageName = "otter-desktop"; iconFile.set(project.file("src/main/composeResources/files/icon/otter_256.png")) }
+        }
     }
+}
+// Screenshot baselines: `./gradlew :app:test --tests '*ScreenshotsTest' -Dotter.recordScreenshots=true` rewrites them
+tasks.test {
+    val record = providers.systemProperty("otter.recordScreenshots").orElse("false")
+    systemProperty("otter.recordScreenshots", record.get())
+    inputs.files(fileTree("src/test/screenshots")).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("screenshots")
 }
 compose.resources {
     packageOfResClass = "app.ottermsg.desktop.res"
