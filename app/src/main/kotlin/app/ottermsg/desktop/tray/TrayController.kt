@@ -15,7 +15,6 @@ import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
-import java.io.Closeable
 import java.util.logging.Logger
 import javax.imageio.ImageIO
 import kotlinx.coroutines.runBlocking
@@ -81,7 +80,8 @@ object OtterIcons {
 }
 
 /**
- * D155: the tray icon (AWT [SystemTray]: the notification area on Windows, an XEmbed tray on Linux) with «Открыть» and
+ * D155: the tray icon (AWT [SystemTray]: the notification area on Windows, an XEmbed tray on Linux desktops without a
+ * StatusNotifierWatcher; [SniTray] where there is one) with «Открыть» and
  * «Выйти». A left click shows or hides the window (Windows: shows it); the icon carries the unread badge. [notify] shows a balloon
  * (Windows; on Linux the freedesktop service is used instead); a click on the balloon opens its chat.
  * Build on the AWT thread only when [supported].
@@ -92,7 +92,7 @@ class TrayController(
     private val onOpen: () -> Unit,
     private val onQuit: () -> Unit,
     private val onOpenChat: (Long) -> Unit,
-) : Closeable, NotificationSink {
+) : AppTray, NotificationSink {
     private val tray = SystemTray.getSystemTray()
     private val size = tray.trayIconSize.let { maxOf(it.width, it.height) }.coerceIn(16, 256)
     private val base = OtterIcons.forSize(size) ?: BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
@@ -124,7 +124,7 @@ class TrayController(
         tray.add(icon)
     }
 
-    fun setUnread(unread: Int) = EventQueue.invokeLater {
+    override fun setUnread(unread: Int) = EventQueue.invokeLater {
         icon.image = TrayBadge.render(base, size, unread)
         icon.toolTip = TrayBadge.windowTitle(unread)
     }

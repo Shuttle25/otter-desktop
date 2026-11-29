@@ -37,6 +37,7 @@ dependencies {
     implementation(libs.jna); implementation(libs.jna.platform); implementation(libs.bouncycastle.prov) // D153: keys at rest
     implementation(libs.twelvemonkeys.jpeg); implementation(libs.twelvemonkeys.webp); implementation(libs.metadata.extractor) // D156: photos
     implementation(libs.conscrypt.openjdk) // TLS to the nodes (DesktopTls)
+    implementation(libs.dbus.java.core); implementation(libs.dbus.java.unixsocket); runtimeOnly(libs.slf4j.nop) // Linux tray (SniTray)
     implementation(libs.dagger); ksp(libs.dagger.compiler)
     testImplementation(libs.junit); testImplementation(libs.coroutines.test); testImplementation(compose.desktop.uiTestJUnit4)
 }
@@ -48,7 +49,8 @@ compose.desktop {
             packageName = "otter-desktop"; packageVersion = appVersion
             vendor = "Otter"; description = "Otter: a private family messenger"
             // :app:suggestRuntimeModules (java.sql for sqlite-jdbc, jdk.unsupported for protobuf/okio)
-            modules("java.compiler", "java.instrument", "java.naming", "java.sql", "jdk.localedata", "jdk.unsupported")
+            modules("java.compiler", "java.instrument", "java.naming", "java.sql", "jdk.localedata", "jdk.unsupported",
+                "jdk.net", "jdk.security.auth") // the last two: dbus-java (Linux tray)
             linux { packageName = "otter-desktop"; iconFile.set(project.file("src/main/composeResources/files/icon/otter_256.png")) }
         }
     }

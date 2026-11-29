@@ -32,7 +32,9 @@ hand from the app image (`createDistributable`).
   storage, password backup, recovery phrase, invites, network and nodes, app lock (PIN, idle timeout), «About».
 - **Desktop shell:**
   - a single instance per data folder;
-  - a tray icon with an unread badge, and closing the window hides it while a tray exists;
+  - a tray icon with an unread badge, and closing the window hides it while a tray exists. On Linux it is a
+    StatusNotifierItem, so the shell (GNOME's AppIndicator extension, KDE) draws its icon and menu like other apps';
+    elsewhere Java's own tray;
   - notifications through `org.freedesktop.Notifications` on Linux or tray balloons, which follow mute and privacy;
   - «Start at login», off by default (XDG autostart on Ubuntu, HKCU Run on Windows).
 - **Shortcuts:** Ctrl+F search, Ctrl+K jump to a chat, Ctrl+L lock, Esc closes the panel or viewer, Ctrl+Q quits.

@@ -45,11 +45,13 @@ import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.tray_open
 import app.ottermsg.desktop.res.tray_quit
 import app.ottermsg.desktop.tray.AppShell
+import app.ottermsg.desktop.tray.AppTray
 import app.ottermsg.desktop.tray.Autostart
 import app.ottermsg.desktop.tray.CloseAction
 import app.ottermsg.desktop.tray.FreedesktopNotifications
 import app.ottermsg.desktop.tray.NotificationSink
 import app.ottermsg.desktop.tray.OtterIcons
+import app.ottermsg.desktop.tray.SniTray
 import app.ottermsg.desktop.tray.TrayBadge
 import app.ottermsg.desktop.tray.TrayController
 import app.ottermsg.desktop.tray.closeAction
@@ -94,28 +96,33 @@ private val log = Logger.getLogger("Main")
 private fun isLinux() = System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)
 
 /**
- * D155: the tray icon while the desktop shows one (null otherwise: closing the window then quits). Its balloons are the
- * notifications when nothing better was found (Windows; Linux without the freedesktop service).
+ * D155: the tray icon while the desktop shows one (null otherwise: closing the window then quits). Linux with a
+ * StatusNotifierWatcher (GNOME's AppIndicator extension, KDE, …): [SniTray], whose icon and menu the shell draws like
+ * every other app's. Elsewhere AWT's tray, whose balloons are the notifications when nothing better was found
+ * (Windows; Linux without the freedesktop service).
  */
 @Composable
-private fun rememberTray(shell: AppShell, onToggle: () -> Unit, onOpen: () -> Unit, onQuit: () -> Unit): TrayController? {
-    val supported = remember { TrayController.supported() }
+private fun rememberTray(shell: AppShell, onToggle: () -> Unit, onOpen: () -> Unit, onQuit: () -> Unit): AppTray? {
+    val sni = remember { isLinux() && SniTray.available() }
+    val supported = remember { sni || TrayController.supported() }
     if (!supported) return null
     val open = stringResource(Res.string.tray_open)
     val quit = stringResource(Res.string.tray_quit)
     val toggle by rememberUpdatedState(onToggle)
     val show by rememberUpdatedState(onOpen)
     val exit by rememberUpdatedState(onQuit)
-    var tray by remember { mutableStateOf<TrayController?>(null) }
+    var tray by remember { mutableStateOf<AppTray?>(null) }
     DisposableEffect(open, quit) {
-        val t = runCatching {
-            TrayController(open, quit, onToggle = { toggle() }, onOpen = { show() }, onQuit = { exit() },
-                onOpenChat = { cid -> shell.opener.request(cid); show() })
-        }.onFailure { log.warning("tray icon not added: ${it.javaClass.simpleName}") }.getOrNull()
+        val t: AppTray? = (if (sni) SniTray.start(open, quit, onToggle = { toggle() }, onOpen = { show() }, onQuit = { exit() }) else null)
+            ?: runCatching {
+                TrayController(open, quit, onToggle = { toggle() }, onOpen = { show() }, onQuit = { exit() },
+                    onOpenChat = { cid -> shell.opener.request(cid); show() })
+            }.onFailure { log.warning("tray icon not added: ${it.javaClass.simpleName}") }.getOrNull()
         tray = t
-        if (t != null) shell.target.compareAndSet(NotificationSink.NONE, t) // the freedesktop service, when found, stays
+        val sink = t as? NotificationSink
+        if (sink != null) shell.target.compareAndSet(NotificationSink.NONE, sink) // the freedesktop service, when found, stays
         onDispose {
-            if (t != null) shell.target.compareAndSet(t, NotificationSink.NONE)
+            if (sink != null) shell.target.compareAndSet(sink, NotificationSink.NONE)
             t?.close()
             if (tray === t) tray = null
         }
