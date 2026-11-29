@@ -60,6 +60,8 @@ fun main() {
         is SingleInstance.Result.First -> r.instance
     }
     if (opts.allowPlaintext) log.warning("plaintext node connections allowed (testing only)")
+    // D156: decrypted copies of opened files go on any JVM exit (a normal quit also clears them below)
+    Runtime.getRuntime().addShutdownHook(Thread { OpenFiles.clear() })
     var first = true
     // built lazily, on IO inside the first boot: choosing the key store may show a keyring prompt
     val engine = HostEngine {

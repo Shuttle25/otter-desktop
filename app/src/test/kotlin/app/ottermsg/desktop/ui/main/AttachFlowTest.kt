@@ -55,7 +55,7 @@ class FakeMedia(private val tmp: File) : ConversationMedia {
     override suspend fun downloadFile(localId: Long) = download
     override suspend fun openFile(localId: Long) = opens
     override suspend fun saveFile(localId: Long) = saved
-    override fun newPasteFile(): File = File.createTempFile("paste", ".png", tmp)
+    override fun newTempFile(suffix: String): File = File.createTempFile("otter", suffix, tmp)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -105,7 +105,7 @@ class AttachFlowTest {
         val store = FakeConversationStore(); val media = FakeMedia(tmp.root)
         val m = model(store, media); runCurrent()
         val ev = events(m)
-        val p = tmp.newFile("cat.jpg")
+        val p = tmp.newFile("cat.jpg").apply { writeText("jpeg") }
         m.pickPhoto(p)
         store.photoId = null
         m.sendPhoto("cap"); runCurrent()
@@ -113,7 +113,9 @@ class AttachFlowTest {
         assertEquals(p, m.pendingPhoto.value?.file) // the sheet stays
         store.photoId = 300
         m.sendPhoto("cap"); runCurrent()
-        assertEquals(listOf(p to "cap", p to "cap"), store.photos)
+        assertEquals(listOf("cap", "cap"), store.photos.map { it.second })
+        assertTrue(store.photos.none { it.first == p }) // the engine gets (and deletes) Otter's copy
+        assertTrue(store.photos.none { it.first.exists() }) // the failed attempt's copy is gone too
         assertNull(m.pendingPhoto.value)
         assertTrue(media.originals.isEmpty())
         assertTrue(p.exists()) // the user's own file is never deleted
@@ -137,7 +139,8 @@ class AttachFlowTest {
         media.originalResults += SendFileResult.NeedsChoice to null
         m.sendPhoto("two"); runCurrent()
         m.compressInstead(); runCurrent()
-        assertEquals(listOf(p to "two"), store.photos)
+        assertEquals(listOf("two"), store.photos.map { it.second })
+        assertTrue(p.exists())
         assertNull(m.pendingPhoto.value)
 
         m.pickPhoto(p); m.setPhotoOriginal(true)

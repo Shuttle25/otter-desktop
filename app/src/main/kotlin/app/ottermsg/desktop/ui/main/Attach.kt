@@ -93,9 +93,11 @@ fun chooseFile(title: String, images: Boolean): File? {
         d.setFilenameFilter { _, name -> ConversationModel.isImageName(name) }
         if (windows) d.file = ConversationModel.IMAGE_EXTENSIONS.joinToString(";") { "*.$it" }
     }
-    d.isVisible = true
-    val name = d.file ?: return null
-    return File(d.directory, name).takeIf { it.isFile }
+    try {
+        d.isVisible = true
+        val name = d.file ?: return null
+        return File(d.directory, name).takeIf { it.isFile }
+    } finally { d.dispose() }
 }
 
 /** Files in a drop or on the clipboard (a file manager's copy), or null. */

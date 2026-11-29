@@ -72,7 +72,7 @@ class EngineMedia(
     override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> =
         sender.sendOriginalPhoto(conversationId, file, caption, asIs)
 
-    override fun newPasteFile(): File = File(mediaFiles.tempDir("paste"), UUID.randomUUID().toString() + ".png")
+    override fun newTempFile(suffix: String): File = File(mediaFiles.tempDir("pick"), UUID.randomUUID().toString() + suffix)
 
     companion object {
         private const val CACHE_BYTES = 96L shl 20

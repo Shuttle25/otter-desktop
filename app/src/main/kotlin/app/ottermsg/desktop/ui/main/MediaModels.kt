@@ -116,8 +116,11 @@ interface ConversationMedia {
     suspend fun sendFile(conversationId: Long, file: PickedFile, caption: String): Pair<SendFileResult, Long?> = SendFileResult.NotAllowed to null
     suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> =
         SendFileResult.NotAllowed to null
-    /** A fresh temp file in the app's cache for a pasted image (Otter-owned: cleaned in place when sent as an original). */
-    fun newPasteFile(): File = File.createTempFile("paste", ".png")
+    /**
+     * A fresh file in the app's cache (Otter-owned): a pasted image, or the copy of a picked photo that the engine's
+     * compressed send consumes (ConversationStore.sendPhoto deletes its source, which must never be the user's file).
+     */
+    fun newTempFile(suffix: String): File = File.createTempFile("otter", suffix)
 }
 
 object NoMedia : ConversationMedia

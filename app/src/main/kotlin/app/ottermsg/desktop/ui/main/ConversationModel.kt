@@ -364,7 +364,7 @@ class ConversationModel(
     /** Ctrl+V with an image: written as a PNG into the app's cache, then the photo sheet. */
     fun pasteImage(image: BufferedImage) {
         scope.launch {
-            val f = runCatching { withContext(io) { media.newPasteFile().also { ImageIO.write(image, "png", it) } } }.getOrNull()
+            val f = runCatching { withContext(io) { media.newTempFile(".png").also { ImageIO.write(image, "png", it) } } }.getOrNull()
             if (f != null && f.length() > 0) pickPhoto(f, temp = true) else _fileEvents.tryEmit(FileEvent.PhotoUnreadable)
         }
     }
@@ -382,7 +382,13 @@ class ConversationModel(
             runCatching {
                 withContext(io) {
                     if (original) media.sendOriginalPhoto(conversationId, p.file, caption, asIs)
-                    else store.sendPhoto(conversationId, p.file, caption).let { id -> (if (id != null) SendFileResult.Ok else SendFileResult.Unreadable) to id }
+                    else {
+                        // the engine deletes the source it compressed: hand it Otter's own copy, never the user's file
+                        val src = if (p.temp) p.file else media.newTempFile(".img").also { p.file.copyTo(it, overwrite = true) }
+                        val id = try { store.sendPhoto(conversationId, src, caption) } catch (e: Exception) { null.also { log.log(Level.WARNING, "photo not sent: ${e.javaClass.simpleName}") } }
+                        if (id == null && src != p.file) src.delete()
+                        (if (id != null) SendFileResult.Ok else SendFileResult.Unreadable) to id
+                    }
                 }
             }.getOrElse { log.log(Level.WARNING, "photo not sent: ${it.javaClass.simpleName}"); SendFileResult.Unreadable to null }
         }
