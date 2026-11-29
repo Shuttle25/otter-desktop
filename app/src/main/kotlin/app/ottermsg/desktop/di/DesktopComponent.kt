@@ -14,6 +14,7 @@ import app.ottermsg.core.data.media.FileTransfers
 import app.ottermsg.core.data.media.MediaFiles
 import app.ottermsg.core.data.media.MediaSweeper
 import app.ottermsg.core.data.media.MediaTransfers
+import app.ottermsg.core.data.media.PhotoTransfers
 import app.ottermsg.core.data.media.PickedFileSender
 import app.ottermsg.core.data.media.SharedMediaSource
 import app.ottermsg.core.data.messaging.ConversationStore
@@ -28,6 +29,7 @@ import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.data.sync.ForegroundSync
 import app.ottermsg.core.data.sync.SyncEngine
 import app.ottermsg.core.database.OtterDatabase
+import app.ottermsg.desktop.platform.DesktopDirs
 import dagger.Component
 import kotlinx.coroutines.CoroutineScope
 import javax.inject.Singleton
@@ -49,6 +51,9 @@ interface DesktopComponent {
     fun fileTransfers(): FileTransfers
     fun mediaTransfers(): MediaTransfers
     fun mediaFiles(): MediaFiles
+    /** D156: photo state, download and decrypted bytes (shared with the phone). */
+    fun photoTransfers(): PhotoTransfers
+    fun desktopDirs(): DesktopDirs
     fun syncEngine(): SyncEngine
     fun foregroundSync(): ForegroundSync
     fun accounts(): AccountRepository

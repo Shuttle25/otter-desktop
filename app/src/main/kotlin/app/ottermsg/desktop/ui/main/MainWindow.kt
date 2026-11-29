@@ -86,6 +86,8 @@ class MainDeps(
     val chats: ChatSource, val store: ConversationStore, val people: PersonFinder, val groups: GroupStore,
     val active: ActiveConversation = ActiveConversation(), val visibility: AppVisibility = AppVisibility(),
     val io: CoroutineDispatcher = Dispatchers.IO,
+    /** D156: photos and files of the open conversation. */
+    val media: ConversationMedia = NoMedia,
 )
 
 /** [ChatSource] over the engine graph. */
@@ -99,7 +101,7 @@ class EngineChatSource(private val c: DesktopComponent) : ChatSource {
 }
 
 fun mainDeps(c: DesktopComponent) = MainDeps(EngineChatSource(c), c.conversations(), c.personFinder(), c.groups(),
-    c.activeConversation(), c.appVisibility())
+    c.activeConversation(), c.appVisibility(), media = EngineMedia.of(c))
 
 const val CONNECTING_GRACE_MS = 2_000L
 
@@ -127,6 +129,8 @@ val PANEL_WIDTH = 320.dp
 @Composable
 fun MainWindow(component: DesktopComponent, scope: CoroutineScope, onQuit: () -> Unit) {
     val deps = remember(component) { mainDeps(component) }
+    // D156: opened files older than an hour go, at start and every 10 minutes
+    LaunchedEffect(deps) { (deps.media as? EngineMedia)?.openFolder?.sweepForever() }
     MainContent(deps, scope, onQuit)
 }
 
@@ -151,7 +155,7 @@ fun MainContent(
     /** The window's last laid-out width class (the key handler reads it). */
     var single by remember { mutableStateOf(false) }
     val search = remember { FocusRequester() }
-    val conv = remember(selected) { selected?.let { ConversationModel(it, deps.store, scope, deps.active, deps.io) } }
+    val conv = remember(selected) { selected?.let { ConversationModel(it, deps.store, scope, deps.active, deps.io, media = deps.media) } }
     DisposableEffect(conv) { onDispose { conv?.close() } }
     LaunchedEffect(focused) { deps.visibility.visible = focused }
     LaunchedEffect(conv, focused) { conv?.setVisible(focused) }

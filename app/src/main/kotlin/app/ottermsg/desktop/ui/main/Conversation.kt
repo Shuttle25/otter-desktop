@@ -1,6 +1,18 @@
 package app.ottermsg.desktop.ui.main
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.awtTransferable
+import androidx.compose.ui.unit.dp
+import app.ottermsg.desktop.files.RiskyTypes
+import java.awt.datatransfer.DataFlavor
+import org.jetbrains.compose.resources.getString
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +63,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -75,6 +88,7 @@ import org.jetbrains.compose.resources.stringResource
  * The middle pane: header (avatar, title, members, bell, info panel toggle; back arrow in a narrow window), the
  * messages and the composer (Enter sends, Shift+Enter adds a line) or the notice that replaces it.
  */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun Conversation(
     model: ConversationModel, onBack: (() -> Unit)?, panelOpen: Boolean, onTogglePanel: () -> Unit,
@@ -84,20 +98,76 @@ fun Conversation(
     val sending by model.sending.collectAsState()
     val clipboard = LocalClipboardManager.current
     var confirmDelete by remember { mutableStateOf<Long?>(null) }
-    val actions = remember(model) {
-        BubbleActions(onCopy = { clipboard.setText(AnnotatedString(it)) }, onRetry = model::retry, onDelete = { confirmDelete = it })
+    var viewer by remember(model) { mutableStateOf<Long?>(null) }
+    var risky by remember(model) { mutableStateOf<MessageUi?>(null) }
+    var dropping by remember { mutableStateOf(false) }
+    val images = remember(model) {
+        object : PhotoImages {
+            override suspend fun photo(localId: Long, maxPx: Int) = model.photo(localId, maxPx)
+            override fun corrupt(localId: Long) = model.photoCorrupt(localId)
+            override suspend fun thumb(bytes: ByteArray?) = model.thumb(bytes)
+        }
     }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val actions = remember(model) {
+        BubbleActions(onCopy = { clipboard.setText(AnnotatedString(it)) }, onRetry = model::retry, onDelete = { confirmDelete = it },
+            images = images, onDownloadPhoto = model::downloadPhoto, onOpenPhoto = { viewer = it }, onSavePhoto = model::savePhoto,
+            onDownloadFile = model::downloadFile, onCancelFile = model::cancelFile, onSaveFile = model::saveFile,
+            onOpenFile = { m -> if (!m.outgoing && RiskyTypes.risky(m.file?.name ?: m.fileName.orEmpty())) risky = m else model.openFile(m.localId) })
+    }
+    val canAttach = ui.loaded && ui.canWrite
+    val dropTarget = remember(model) {
+        object : DragAndDropTarget {
+            override fun onEntered(event: DragAndDropEvent) { dropping = true }
+            override fun onExited(event: DragAndDropEvent) { dropping = false }
+            override fun onEnded(event: DragAndDropEvent) { dropping = false }
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                dropping = false
+                val files = transferFiles(event.awtTransferable) ?: return false
+                model.onDropped(files)
+                return true
+            }
+        }
+    }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(model) { model.fileEvents.collect { snackbar.showSnackbar(fileEventText(it)) } }
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+        .then(if (canAttach) Modifier.dragAndDropTarget(shouldStartDragAndDrop = { e ->
+            runCatching { e.awtTransferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor) }.getOrDefault(false)
+        }, target = dropTarget) else Modifier)) {
         ConversationHeader(ui, onBack, panelOpen, onTogglePanel, model::toggleMute)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Box(Modifier.fillMaxWidth().weight(1f)) { Messages(ui, model, actions) }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            Messages(ui, model, actions)
+            if (dropping) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).testTag("drop_hint"),
+                contentAlignment = Alignment.Center) {
+                Text(stringResource(Res.string.attach_drop), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            }
+        }
         when {
             !ui.loaded -> {}
-            ui.canWrite -> Composer(model.text, sending, model::onText, model::send, composerFocus)
+            ui.canWrite -> Composer(model.text, sending, model::onText, model::send, composerFocus,
+                onPhoto = { model.pickPhoto(it) }, onFile = model::pickFile,
+                onPaste = {
+                    val img = clipboardImage()
+                    val files = if (img == null) clipboardFiles() else null
+                    when {
+                        img != null -> { model.pasteImage(img); true }
+                        files != null -> { model.onDropped(files); true }
+                        else -> false
+                    }
+                })
             ui.peerRemoved -> ComposerNotice(stringResource(Res.string.conv_peer_removed))
             ui.peerRekeying -> ComposerNotice(stringResource(Res.string.conv_peer_rekeying))
             !ui.isNews -> ComposerNotice(stringResource(Res.string.conv_not_member))
         }
+    }
+    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
+    }
+    AttachDialogs(model)
+    viewer?.let { id -> PhotoViewer(id, images, onSave = { model.savePhoto(id) }, onClose = { viewer = null }) }
+    risky?.let { m ->
+        RiskyFileDialog(m.authorName, onOpen = { risky = null; model.openFile(m.localId) }, onCancel = { risky = null })
     }
     LaunchedEffect(model, ui.loaded && ui.canWrite) { if (ui.loaded && ui.canWrite) runCatching { composerFocus.requestFocus() } }
     confirmDelete?.let { id ->
@@ -108,6 +178,32 @@ fun Conversation(
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text(stringResource(Res.string.conv_cancel)) } },
         )
     }
+}
+
+/** The sheets and the strip choice of the attach flow. */
+@Composable
+private fun AttachDialogs(model: ConversationModel) {
+    val photo by model.pendingPhoto.collectAsState()
+    val file by model.pendingFile.collectAsState()
+    val original by model.photoOriginal.collectAsState()
+    val strip by model.stripChoice.collectAsState()
+    val busy by model.attachSending.collectAsState()
+    when {
+        strip != null -> StripChoiceDialog(model::compressInstead, model::sendAsIs, model::dismissStripChoice)
+        photo != null -> PhotoSheet(photo!!, model.text.value, original, busy, model::setPhotoOriginal, model::sendPhoto, model::cancelPhoto)
+        file != null -> FileSheet(file!!, model.text.value, busy, model::sendFile, model::closeFileSheet)
+    }
+}
+
+suspend fun fileEventText(e: FileEvent): String = when (e) {
+    FileEvent.TooLarge -> getString(Res.string.file_too_large)
+    FileEvent.NoSpace -> getString(Res.string.file_no_space)
+    FileEvent.Unreadable -> getString(Res.string.file_unreadable)
+    FileEvent.NotMember -> getString(Res.string.file_not_member)
+    FileEvent.PhotoUnreadable -> getString(Res.string.photo_unreadable)
+    FileEvent.NoApp -> getString(Res.string.file_no_app)
+    is FileEvent.Saved -> getString(Res.string.saved_downloads, e.name)
+    FileEvent.SaveFailed -> getString(Res.string.save_failed)
 }
 
 @Composable
@@ -187,7 +283,8 @@ internal fun insertNewline(v: TextFieldValue): TextFieldValue {
 
 /** The composer: a growing 1–6 line field (Enter sends, Shift+Enter adds a line) and the round send button. */
 @Composable
-fun Composer(source: StateFlow<String>, sending: Boolean, onText: (String) -> Unit, onSend: () -> Unit, focus: FocusRequester) {
+fun Composer(source: StateFlow<String>, sending: Boolean, onText: (String) -> Unit, onSend: () -> Unit, focus: FocusRequester,
+             onPhoto: (java.io.File) -> Unit = {}, onFile: (java.nio.file.Path) -> Unit = {}, onPaste: () -> Boolean = { false }) {
     val text by source.collectAsState()
     var value by remember { mutableStateOf(TextFieldValue(source.value, TextRange(source.value.length))) }
     // the model's text changed from outside (draft loaded, cleared after sending): follow it. Compared with the
@@ -195,6 +292,7 @@ fun Composer(source: StateFlow<String>, sending: Boolean, onText: (String) -> Un
     LaunchedEffect(text) { val now = source.value; if (value.text != now) value = TextFieldValue(now, TextRange(now.length)) }
     Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.s12, vertical = Dimens.s8),
         verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Dimens.s8)) {
+        AttachButton(onPhoto, onFile)
         TextField(
             value = value,
             onValueChange = { value = it; onText(it.text) },
@@ -206,6 +304,8 @@ fun Composer(source: StateFlow<String>, sending: Boolean, onText: (String) -> Un
                 focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface,
             ),
             modifier = Modifier.weight(1f).focusRequester(focus).testTag("composer").onPreviewKeyEvent { e ->
+                // Ctrl+V with an image (or copied files) on the clipboard opens the photo / file sheet; text pastes as usual
+                if (e.type == KeyEventType.KeyDown && e.key == Key.V && (e.isCtrlPressed || e.isMetaPressed) && !e.isShiftPressed) return@onPreviewKeyEvent onPaste()
                 if (e.type != KeyEventType.KeyDown || (e.key != Key.Enter && e.key != Key.NumPadEnter)) return@onPreviewKeyEvent false
                 when {
                     isSendKey(e.key, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed) -> { onSend(); true }

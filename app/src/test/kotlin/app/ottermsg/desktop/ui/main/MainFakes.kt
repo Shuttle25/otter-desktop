@@ -68,6 +68,11 @@ class FakeConversationStore(
         sent += text
         return nextId++
     }
+    val photos = mutableListOf<Pair<java.io.File, String>>()
+    var photoId: Long? = 300
+    val live = MutableStateFlow<List<app.ottermsg.core.database.entity.LiveLocationEntity>>(emptyList())
+    override suspend fun sendPhoto(conversationId: Long, source: java.io.File, caption: String): Long? { photos += source to caption; return photoId }
+    override fun observeLiveLocations(conversationId: Long): Flow<List<app.ottermsg.core.database.entity.LiveLocationEntity>> = live
     override suspend fun retry(localId: Long): Boolean { retried += localId; return true }
     override suspend fun deleteLocal(localId: Long) { deleted += localId }
     override suspend fun setDraft(conversationId: Long, draft: String) { drafts += draft }

@@ -41,7 +41,8 @@ class DesktopDirs(val dataRoot: File, override val cache: File) : AppDirs {
             return DesktopDirs(File(dir("XDG_DATA_HOME", File(home, ".local/share")), APP), File(cacheApp, "cache"))
         }
 
-        private fun privateDir(d: File) {
+        /** Creates [d] owner-only (0700 on POSIX), or narrows an existing folder to exactly that. */
+        internal fun privateDir(d: File) {
             val p = d.toPath()
             if (!p.fileSystem.supportedFileAttributeViews().contains("posix")) { Files.createDirectories(p); return }
             Files.createDirectories(p, PosixFilePermissions.asFileAttribute(OWNER_ONLY))

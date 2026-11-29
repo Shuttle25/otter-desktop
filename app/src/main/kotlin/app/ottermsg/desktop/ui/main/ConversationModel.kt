@@ -1,11 +1,18 @@
 package app.ottermsg.desktop.ui.main
 
+import app.ottermsg.core.data.media.DownloadResult
 import app.ottermsg.core.data.media.FileReaders
+import app.ottermsg.core.data.media.FileUi
+import app.ottermsg.core.data.media.SendFileResult
+import app.ottermsg.desktop.files.PathPickedFile
 import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.data.messaging.GroupView
 import app.ottermsg.core.data.news.NewsText
 import app.ottermsg.core.data.push.ActiveConversation
+import androidx.compose.ui.graphics.ImageBitmap
+import app.ottermsg.core.database.entity.AttachmentEntity
 import app.ottermsg.core.database.entity.ContactEntity
+import app.ottermsg.core.database.entity.LiveLocationEntity
 import app.ottermsg.core.database.entity.ConversationEntity
 import app.ottermsg.core.database.entity.ConversationType
 import app.ottermsg.core.database.entity.MessageEntity
@@ -17,7 +24,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -36,14 +49,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.awt.image.BufferedImage
+import java.io.File
+import java.nio.file.Path
 import java.time.Instant
+import javax.imageio.ImageIO
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import java.util.logging.Level
 import java.util.logging.Logger
 
-/** Ready-to-render message (the phone's MessageUi, media reduced to placeholders until Task 9). */
+/** Ready-to-render message (the phone's MessageUi). */
 data class MessageUi(
     val localId: Long, val outgoing: Boolean, val text: String, val sentMs: Long,
     val status: Int, val system: Boolean, val authorName: String,
@@ -52,8 +69,9 @@ data class MessageUi(
     val event: GroupEvent? = null,
     /** Incoming group message: the author's name at the start of a series. */
     val inGroup: Boolean = false,
-    /** kind = PHOTO: «📷 Фото» above the caption ([text]). */
+    /** kind = PHOTO: the photo above the caption ([text]); [photoUi] null until its row is read. */
     val photo: Boolean = false,
+    val photoUi: PhotoUi? = null,
     val resetName: String? = null,
     /** kind = NEWS: [text] is the announcement in the app's language; read-only. */
     val news: Boolean = false,
@@ -61,10 +79,12 @@ data class MessageUi(
     /** kind = SYSTEM_MEMBER (D104): "revoked" | "duplicate_invite". */
     val memberNote: String? = null,
     val keyChangedName: String? = null,
-    /** kind = LOCATION: «📍 Место» (Task 9 draws the card); the coordinate fallback body is never shown. */
+    /** kind = LOCATION: the card ([loc]); the coordinate fallback body is never shown. */
     val location: Boolean = false,
-    /** kind = FILE: the shared file's name («📎 name»; "" when unreadable); [text] is the caption. */
+    val loc: LocationUi? = null,
+    /** kind = FILE: the shared file's name ("" when unreadable); [text] is the caption; [file] null until its parts are read. */
     val fileName: String? = null,
+    val file: FileUi? = null,
 ) {
     val isEvent: Boolean get() = event != null || resetName != null || call != null || memberNote != null || keyChangedName != null
 }
@@ -116,10 +136,12 @@ data class ConversationUi(
     fun nameOf(id: ByteArray): String = names[id.hex()] ?: "?"
 }
 
-/** The phone's conversationUi (feature/conversation), without photo/location/file state (Task 9). */
+/** The phone's conversationUi (feature/conversation); [live] = live location rows by message id (hex) at [now]. */
 fun conversationUi(
     conv: ConversationEntity?, msgs: List<MessageEntity>, group: GroupView?, contacts: List<ContactEntity>, me: ByteArray,
     zone: ZoneId, language: String, revoked: Set<String> = emptySet(), rekeying: Set<String> = emptySet(),
+    photos: Map<Long, AttachmentEntity> = emptyMap(), files: Map<Long, FileUi> = emptyMap(),
+    live: Map<String, LiveLocationEntity> = emptyMap(), now: Long = 0,
 ): ConversationUi {
     val title = conv?.title.orEmpty()
     val names = contacts.associate { it.userId.hex() to it.displayName }
@@ -144,13 +166,16 @@ fun conversationUi(
             event = if (it.kind == MessageKind.SYSTEM_GROUP) parseGroupEvent(it.systemData) else null,
             inGroup = isGroup && !it.outgoing,
             photo = it.kind == MessageKind.PHOTO,
+            photoUi = if (it.kind == MessageKind.PHOTO) photos[it.localId]?.let(::photoUi) else null,
             resetName = if (it.kind == MessageKind.SYSTEM_RESET) (names[it.senderId.hex()] ?: title) else null,
             news = it.kind == MessageKind.NEWS,
             call = if (it.kind == MessageKind.CALL) CallLineUi(it.callOutcome, it.callDurationS) else null,
             memberNote = if (it.kind == MessageKind.SYSTEM_MEMBER) it.systemData?.decodeToString() ?: "" else null,
             keyChangedName = if (it.kind == MessageKind.SYSTEM_KEY_CHANGED) (names[it.senderId.hex()] ?: title) else null,
             location = it.kind == MessageKind.LOCATION,
-            fileName = if (it.kind == MessageKind.FILE) FileReaders.share(it)?.name.orEmpty() else null)
+            loc = if (it.kind == MessageKind.LOCATION) LocationMapping.ui(it.systemData, live[it.messageId.hex()], now, zone) else null,
+            fileName = if (it.kind == MessageKind.FILE) FileReaders.share(it)?.name.orEmpty() else null,
+            file = if (it.kind == MessageKind.FILE) files[it.localId] else null)
     }
     return ConversationUi(true, title, conv?.peerUserId ?: conv?.groupId ?: ByteArray(0), groupMessages(list, zone),
         msgs.lastOrNull { !it.outgoing && it.kind != MessageKind.SYSTEM_GROUP && it.kind != MessageKind.SYSTEM_RESET &&
@@ -162,12 +187,16 @@ fun conversationUi(
         muted = conv?.muted == true, unread = conv?.unread ?: 0)
 }
 
+/** A photo waiting in the send sheet; [temp] = Otter's own copy (a pasted image), deleted once sent or dropped. */
+data class PendingPhoto(val file: File, val temp: Boolean = false)
+
 /**
  * One open conversation (the middle pane): messages, the composer's text with its debounced draft, sending, retry and
  * delete, the mute bell, and reading: while [setVisible] is true the chat is the [ActiveConversation] (no alert for
- * it) and is marked read whenever something new arrives. Runs in a child of [parent]; [close] when the pane goes.
+ * it) and is marked read whenever something new arrives. Photos and files (D156): the send sheets ([pendingPhoto],
+ * [pendingFile]), downloads, opening and saving through [media]. Runs in a child of [parent]; [close] when the pane goes.
  */
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class ConversationModel(
     val conversationId: Long,
     private val store: ConversationStore,
@@ -177,19 +206,34 @@ class ConversationModel(
     zone: ZoneId = ZoneId.systemDefault(),
     language: () -> String = { Locale.getDefault().language },
     private val draftDebounceMs: Long = DRAFT_DEBOUNCE_MS,
+    private val media: ConversationMedia = NoMedia,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
 
     private class Parts(val conv: ConversationEntity?, val msgs: List<MessageEntity>, val group: GroupView?,
                         val contacts: List<ContactEntity>, val me: ByteArray)
 
+    private class MediaParts(val photos: Map<Long, AttachmentEntity>, val files: Map<Long, FileUi>,
+                             val live: Map<String, LiveLocationEntity>, val now: Long)
+
+    /** Live rows by message id with the time to show them at: re-read every 30 s while a share can still change. */
+    private val liveNow: Flow<Pair<Map<String, LiveLocationEntity>, Long>> =
+        store.observeLiveLocations(conversationId).flatMapLatest { rows ->
+            val byId = rows.associateBy { it.messageId.hex() }
+            if (rows.none { LocationMapping.ticking(it, clock()) }) flowOf(byId to clock())
+            else flow { while (true) { emit(byId to clock()); delay(LIVE_TICK_MS) } }
+        }
+
     val ui: StateFlow<ConversationUi> = combine(
         combine(store.observeConversation(conversationId), store.observeMessages(conversationId), store.observeGroup(conversationId),
             store.observeContacts(), flow { emit(runCatching { withContext(io) { store.myId() } }.getOrDefault(ByteArray(0))) },
         ) { conv, msgs, group, contacts, me -> Parts(conv, msgs, group, contacts, me) },
         store.observeRevokedIds(), store.observeRekeyingIds(),
-    ) { p, rev, rekeying -> conversationUi(p.conv, p.msgs, p.group, p.contacts, p.me, zone, language(), rev, rekeying) }
-        .stateIn(scope, SharingStarted.Eagerly, ConversationUi())
+        combine(media.photos(conversationId), media.files(conversationId), liveNow) { ph, f, (live, now) -> MediaParts(ph, f, live, now) },
+    ) { p, rev, rekeying, mp ->
+        conversationUi(p.conv, p.msgs, p.group, p.contacts, p.me, zone, language(), rev, rekeying, mp.photos, mp.files, mp.live, mp.now)
+    }.stateIn(scope, SharingStarted.Eagerly, ConversationUi())
 
     private val _text = MutableStateFlow("")
     val text: StateFlow<String> = _text
@@ -285,8 +329,139 @@ class ConversationModel(
         scope.cancel()
     }
 
+    // ---- photos and files (D156) ----
+    private val _pendingPhoto = MutableStateFlow<PendingPhoto?>(null)
+    val pendingPhoto: StateFlow<PendingPhoto?> = _pendingPhoto
+    private val _photoOriginal = MutableStateFlow(false)
+    /** «Без сжатия» in the photo sheet: off for every new photo. */
+    val photoOriginal: StateFlow<Boolean> = _photoOriginal
+    private val _stripChoice = MutableStateFlow<String?>(null)
+    /** The caption of an original photo whose format can't be cleaned: «Сжать» / «Отправить как есть» / «Отмена». */
+    val stripChoice: StateFlow<String?> = _stripChoice
+    private val _pendingFile = MutableStateFlow<Path?>(null)
+    val pendingFile: StateFlow<Path?> = _pendingFile
+    private val _attachSending = MutableStateFlow(false)
+    val attachSending: StateFlow<Boolean> = _attachSending
+    private val _fileEvents = MutableSharedFlow<FileEvent>(extraBufferCapacity = 4)
+    /** One-off photo/file results for the snackbar. */
+    val fileEvents: SharedFlow<FileEvent> = _fileEvents
+
+    /** Shows the photo sheet for [file] (compressed unless «Без сжатия» is switched on). */
+    fun pickPhoto(file: File, temp: Boolean = false) {
+        dropTemp(_pendingPhoto.value?.takeIf { it.file != file })
+        _photoOriginal.value = false
+        _pendingPhoto.value = PendingPhoto(file, temp)
+    }
+
+    fun pickFile(path: Path) { _pendingFile.value = path }
+
+    /** Files dropped on the conversation: the first regular one; images go to the photo sheet, others to the file sheet. */
+    fun onDropped(files: List<File>) {
+        val f = files.firstOrNull { it.isFile } ?: return
+        if (isImageName(f.name)) pickPhoto(f) else pickFile(f.toPath())
+    }
+
+    /** Ctrl+V with an image: written as a PNG into the app's cache, then the photo sheet. */
+    fun pasteImage(image: BufferedImage) {
+        scope.launch {
+            val f = runCatching { withContext(io) { media.newPasteFile().also { ImageIO.write(image, "png", it) } } }.getOrNull()
+            if (f != null && f.length() > 0) pickPhoto(f, temp = true) else _fileEvents.tryEmit(FileEvent.PhotoUnreadable)
+        }
+    }
+
+    fun setPhotoOriginal(on: Boolean) { _photoOriginal.value = on }
+
+    /** «Отправить» in the photo sheet: one send at a time, sealed in [parent] so closing the chat doesn't lose it. */
+    fun sendPhoto(caption: String) = sendPhoto(caption, _photoOriginal.value)
+
+    private fun sendPhoto(caption: String, original: Boolean, asIs: Boolean = false) {
+        val p = _pendingPhoto.value ?: return
+        if (_attachSending.value) return
+        _attachSending.value = true
+        val sealing = parent.async {
+            runCatching {
+                withContext(io) {
+                    if (original) media.sendOriginalPhoto(conversationId, p.file, caption, asIs)
+                    else store.sendPhoto(conversationId, p.file, caption).let { id -> (if (id != null) SendFileResult.Ok else SendFileResult.Unreadable) to id }
+                }
+            }.getOrElse { log.log(Level.WARNING, "photo not sent: ${it.javaClass.simpleName}"); SendFileResult.Unreadable to null }
+        }
+        scope.launch {
+            try {
+                val (r, id) = sealing.await()
+                when {
+                    r == SendFileResult.NeedsChoice -> _stripChoice.value = caption
+                    id != null -> { _pendingPhoto.value = null; _photoOriginal.value = false; dropTemp(p); attachSent(id) }
+                    !original -> _fileEvents.tryEmit(FileEvent.PhotoUnreadable)
+                    else -> _fileEvents.tryEmit(fileEvent(r))
+                }
+            } finally { _attachSending.value = false }
+        }
+    }
+
+    /** «Сжать»: the usual compressed photo. */
+    fun compressInstead() { val c = _stripChoice.value ?: return; _stripChoice.value = null; sendPhoto(c, original = false) }
+    /** «Отправить как есть»: the original unchanged, location included. */
+    fun sendAsIs() { val c = _stripChoice.value ?: return; _stripChoice.value = null; sendPhoto(c, original = true, asIs = true) }
+    fun dismissStripChoice() { _stripChoice.value = null }
+
+    /** Closes the photo sheet; the composer text stays. */
+    fun cancelPhoto() {
+        dropTemp(_pendingPhoto.value)
+        _pendingPhoto.value = null
+        _photoOriginal.value = false
+        _stripChoice.value = null
+    }
+
+    /** «Отправить» in the file sheet: any result closes it (a refusal won't change on a second try); Ok clears the composer. */
+    fun sendFile(caption: String) {
+        val path = _pendingFile.value ?: return
+        if (_attachSending.value) return
+        _attachSending.value = true
+        val sealing = parent.async {
+            runCatching { withContext(io) { media.sendFile(conversationId, PathPickedFile(path), caption) } }
+                .getOrElse { log.log(Level.WARNING, "file not sent: ${it.javaClass.simpleName}"); SendFileResult.Unreadable to null }
+        }
+        scope.launch {
+            try {
+                val (r, id) = sealing.await()
+                _pendingFile.value = null
+                if (id != null) attachSent(id) else _fileEvents.tryEmit(fileEvent(r))
+            } finally { _attachSending.value = false }
+        }
+    }
+
+    fun closeFileSheet() { _pendingFile.value = null }
+
+    private fun attachSent(id: Long) {
+        _text.value = ""
+        _sent.tryEmit(id)
+    }
+
+    private fun dropTemp(p: PendingPhoto?) {
+        if (p?.temp == true) scope.launch { runCatching { withContext(io) { p.file.delete() } } }
+    }
+
+    fun downloadPhoto(localId: Long) { scope.launch { runCatching { media.downloadPhoto(localId) } } }
+    fun downloadFile(localId: Long) {
+        scope.launch { if (runCatching { media.downloadFile(localId) }.getOrNull() == DownloadResult.NoSpace) _fileEvents.tryEmit(FileEvent.NoSpace) }
+    }
+    fun cancelFile(localId: Long) { scope.launch { runCatching { media.cancelFile(localId) } } }
+    /** «Открыть»: decrypted into the private open folder and handed to the system; «Нет приложения…» when that fails. */
+    fun openFile(localId: Long) { scope.launch { if (runCatching { media.openFile(localId) }.getOrDefault(false) != true) _fileEvents.tryEmit(FileEvent.NoApp) } }
+    fun saveFile(localId: Long) { scope.launch { saved(runCatching { media.saveFile(localId) }.getOrNull()) } }
+    fun savePhoto(localId: Long) { scope.launch { saved(runCatching { media.savePhoto(localId) }.getOrNull()) } }
+    private fun saved(f: File?) { _fileEvents.tryEmit(if (f != null) FileEvent.Saved(f.name) else FileEvent.SaveFailed) }
+
+    suspend fun photo(localId: Long, maxPx: Int): ImageBitmap? = media.photo(localId, maxPx)
+    fun photoCorrupt(localId: Long): Boolean = media.corrupt(localId)
+    suspend fun thumb(bytes: ByteArray?): ImageBitmap? = media.thumb(bytes)
+
     companion object {
         const val DRAFT_DEBOUNCE_MS = 500L
+        const val LIVE_TICK_MS = 30_000L
+        val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
+        fun isImageName(name: String) = name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS
         private val log = Logger.getLogger("ConversationModel")
     }
 }

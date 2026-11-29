@@ -10,6 +10,7 @@ import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.ottermsg.desktop.engine.EngineHost
+import app.ottermsg.desktop.files.OpenFiles
 import app.ottermsg.desktop.keys.DesktopKeys
 import app.ottermsg.desktop.platform.DesktopDirs
 import app.ottermsg.desktop.ui.AppModel
@@ -83,6 +84,7 @@ fun main() {
             OtterTheme { AppRoot(model, scope, onQuit = ::exitApplication) }
         }
     }
+    OpenFiles.clear() // D156: decrypted copies of opened files never outlive the app
     try { engine.stop() } catch (e: Exception) { log.log(Level.WARNING, "engine stop", e) }
     instance.close()
     exitProcess(0)

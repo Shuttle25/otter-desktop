@@ -27,9 +27,9 @@ compose.resources {
     packageOfResClass = "app.ottermsg.desktop.res"
     generateResClass = always
 }
-// `-Potter.allowPlaintext=true -Potter.dataDir=/path` reach the app as system properties (debug/loopback testing only)
+// `-Potter.allowPlaintext=true -Potter.dataDir=/path -Potter.downloadsDir=/path` reach the app as system properties (debug/loopback testing only)
 tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
-    listOf("otter.allowPlaintext", "otter.dataDir").forEach { key ->
+    listOf("otter.allowPlaintext", "otter.dataDir", "otter.downloadsDir").forEach { key ->
         providers.gradleProperty(key).orNull?.let { systemProperty(key, it) }
     }
 }
