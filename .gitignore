@@ -1,0 +1,17 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+.superpowers/
+
+# private files: never commit
+*.jks
+*.keystore
+keystore.properties
+*.key
+desktop-release*
+.env
+.env.*
+*.pem
