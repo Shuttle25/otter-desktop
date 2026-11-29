@@ -7,7 +7,7 @@ import org.bouncycastle.crypto.params.Argon2Parameters
 
 /**
  * D153: the KEK derived from a start password when there is no OS key store. Argon2id (m=64 MiB, t=3, p=1) over
- * `start.salt`; `start.check` holds a constant sealed under the KEK so a wrong password is caught before the database.
+ * `start.salt`; `start.check` holds a constant sealed under a KEK subkey so a wrong password is caught before the database.
  */
 class StartPassword(private val keysDir: File) {
     private val saltFile get() = File(keysDir, "start.salt")
@@ -21,7 +21,7 @@ class StartPassword(private val keysDir: File) {
         val salt = ByteArray(16).also(SecureRandom()::nextBytes)
         val kek = derive(pw, salt)
         writeAtomically(saltFile, salt)
-        writeAtomically(checkFile, KekWrapper { kek }.wrap(CHECK))
+        writeAtomically(checkFile, withCheckKey(kek) { it.wrap(CHECK) })
         return kek
     }
 
@@ -29,9 +29,15 @@ class StartPassword(private val keysDir: File) {
     fun unlock(pw: CharArray): ByteArray? {
         check(isSet()) { "no start password set" }
         val kek = derive(pw, saltFile.readBytes())
-        val ok = try { KekWrapper { kek }.unwrap(checkFile.readBytes()).contentEquals(CHECK) } catch (_: WrongKek) { false }
+        val ok = try { withCheckKey(kek) { it.unwrap(checkFile.readBytes()) }.contentEquals(CHECK) } catch (_: WrongKek) { false }
         if (!ok) kek.fill(0)
         return kek.takeIf { ok }
+    }
+
+    /** The verifier is sealed under a subkey, not the KEK itself. */
+    private inline fun <T> withCheckKey(kek: ByteArray, f: (KekWrapper) -> T): T {
+        val k = DesktopKeys.hmac(kek, "otter-desktop start check")
+        try { return f(KekWrapper { k }) } finally { k.fill(0) }
     }
 
     private fun derive(pw: CharArray, salt: ByteArray): ByteArray {

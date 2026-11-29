@@ -25,16 +25,24 @@ class LibsecretStore : SecretStore {
         fun secret_password_lookup_sync(schema: Pointer, cancellable: Pointer?, error: PointerByReference, vararg attrs: Any?): Pointer?
         fun secret_password_clear_sync(schema: Pointer, cancellable: Pointer?, error: PointerByReference, vararg attrs: Any?): Int
         fun secret_password_free(password: Pointer?) // wipes, then frees
+        fun secret_service_get_sync(flags: Int, cancellable: Pointer?, error: PointerByReference): Pointer?
+        fun secret_collection_for_alias_sync(service: Pointer, alias: String, flags: Int, cancellable: Pointer?,
+                                             error: PointerByReference): Pointer?
+        fun secret_collection_get_locked(collection: Pointer): Int
     }
 
     @Suppress("FunctionName")
     private interface GLib : Library { fun g_error_free(error: Pointer) }
 
-    private class Native_(val secret: Secret, val glib: GLib, val schema: Memory, val keep: List<Memory>)
+    @Suppress("FunctionName")
+    private interface GObject : Library { fun g_object_unref(obj: Pointer) }
+
+    private class Native_(val secret: Secret, val glib: GLib, val gobject: GObject, val schema: Memory, val keep: List<Memory>)
 
     private val native: Native_ by lazy {
         val secret = Native.load("secret-1", Secret::class.java) // libsecret-1.so.0
         val glib = Native.load("glib-2.0", GLib::class.java)
+        val gobject = Native.load("gobject-2.0", GObject::class.java)
         val schemaName = cString(SCHEMA)
         val attrName = cString(ATTR)
         // SecretSchema (LP64): const gchar *name @0; SecretSchemaFlags flags @8 (+4 pad);
@@ -47,7 +55,7 @@ class LibsecretStore : SecretStore {
             setPointer(16, attrName)
             setInt(24, 0) // SECRET_SCHEMA_ATTRIBUTE_STRING
         }
-        Native_(secret, glib, schema, listOf(schemaName, attrName))
+        Native_(secret, glib, gobject, schema, listOf(schemaName, attrName))
     }
 
     private val probe: Boolean by lazy {
@@ -86,7 +94,12 @@ class LibsecretStore : SecretStore {
         val err = PointerByReference()
         val p = n.secret.secret_password_lookup_sync(n.schema, null, err, ATTR, name, null)
         raise(err, "lookup")
-        if (p == null) return null
+        if (p == null) {
+            // NULL without a GError is both "no such item" and "unlock prompt dismissed" (the item stays hidden in a
+            // locked collection). Only an unlocked default collection, where we store, makes it a real "absent".
+            if (defaultCollectionLocked()) throw SecretStoreException("Secret Service: the keyring is locked")
+            return null
+        }
         try {
             var len = 0L
             while (p.getByte(len) != 0.toByte()) len++
@@ -111,6 +124,23 @@ class LibsecretStore : SecretStore {
         raise(err, "clear")
     }
 
+    /** Whether the `default` alias collection is locked; false when there is no default collection (nothing stored). */
+    private fun defaultCollectionLocked(): Boolean {
+        val n = native
+        val err = PointerByReference()
+        val service = n.secret.secret_service_get_sync(SERVICE_NONE, null, err)
+        raise(err, "connect")
+        if (service == null) throw SecretStoreException("Secret Service: no service")
+        try {
+            val coll = n.secret.secret_collection_for_alias_sync(service, COLLECTION_DEFAULT, COLLECTION_NONE, null, err)
+            raise(err, "collection")
+            if (coll == null) return false
+            try { return n.secret.secret_collection_get_locked(coll) != 0 } finally { n.gobject.g_object_unref(coll) }
+        } finally {
+            n.gobject.g_object_unref(service)
+        }
+    }
+
     /** GError { GQuark domain @0; gint code @4; gchar *message @8 } → exception; the GError is freed. */
     private fun raise(err: PointerByReference, op: String) {
         val e = err.value ?: return
@@ -124,6 +154,8 @@ class LibsecretStore : SecretStore {
         const val PROBE = "probe"
         const val COLLECTION_DEFAULT = "default" // SECRET_COLLECTION_DEFAULT
         const val SCHEMA_SIZE = 592L
+        const val SERVICE_NONE = 0 // SECRET_SERVICE_NONE
+        const val COLLECTION_NONE = 0 // SECRET_COLLECTION_NONE
 
         fun cString(s: String) = s.toByteArray().let { b -> Memory(b.size + 1L).apply { write(0, b, 0, b.size); setByte(b.size.toLong(), 0) } }
     }

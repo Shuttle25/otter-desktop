@@ -8,6 +8,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.file.attribute.PosixFilePermissions
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class DesktopKeysTest {
     private val root = Files.createTempDirectory("keys").toFile()
@@ -83,6 +87,83 @@ class DesktopKeysTest {
         val k = keys(null)
         try { k.dbKey(); throw AssertionError("dbKey before a start password") } catch (_: IllegalStateException) {}
         assertFalse(File(noBackup, "db.key").exists())
+    }
+
+    @Test fun dbKeyWithoutMode_isKeyStoreLost_neverReKeyed() {
+        noBackup.mkdirs()
+        val stray = byteArrayOf(1, 2, 3)
+        File(noBackup, "db.key").writeBytes(stray)
+        for (s in listOf(store, null)) {
+            val k = keys(s)
+            assertEquals(KeyState.KeyStoreLost, k.state())
+            try { k.dbKey(); throw AssertionError("re-keyed") } catch (_: IllegalStateException) {}
+            try { k.setStartPassword("pw".toCharArray()); throw AssertionError("re-keyed") } catch (_: IllegalStateException) {}
+        }
+        assertTrue(store.items.isEmpty())
+        assertFalse(File(keysDir, "mode").exists())
+        assertArrayEquals(stray, File(noBackup, "db.key").readBytes())
+    }
+
+    @Test fun storeErrors_areUnavailable_notLost() {
+        val db = keys().dbKey()
+        store.failure = { SecretStoreException("Secret Service lookup failed: locked") }
+        val k = keys()
+        assertEquals(KeyState.KeyStoreUnavailable, k.state())
+        try { k.dbKey(); throw AssertionError("dbKey while unavailable") } catch (_: IllegalStateException) {}
+        store.failure = { RuntimeException("Win32Exception-like") }
+        assertEquals(KeyState.KeyStoreUnavailable, k.state())
+        store.failure = null // retry after the user unlocked the keyring
+        assertEquals(KeyState.Ready, k.state())
+        assertArrayEquals(db, k.dbKey())
+        assertTrue(store.items.containsKey("kek"))
+    }
+
+    @Test fun kekLoadedOnceByState() {
+        keys().dbKey()
+        store.loads = 0
+        val k = keys()
+        assertEquals(KeyState.Ready, k.state())
+        k.dbKey(); k.seedWrapper().wrap(byteArrayOf(1)); k.state()
+        assertEquals(1, store.loads)
+    }
+
+    @Test fun parallelFirstRun_oneDbKey() {
+        val k = keys()
+        val pool = Executors.newFixedThreadPool(8)
+        val start = CountDownLatch(1)
+        val results = (1..16).map { pool.submit<ByteArray> { start.await(); k.dbKey() } }
+        start.countDown()
+        val keys = results.map { it.get(30, TimeUnit.SECONDS) }
+        pool.shutdown()
+        keys.forEach { assertArrayEquals(keys[0], it) }
+        assertArrayEquals(keys[0], keys().dbKey())
+    }
+
+    @Test fun privatePermissions() {
+        keys().dbKey()
+        fun perms(f: File) = PosixFilePermissions.toString(Files.getPosixFilePermissions(f.toPath()))
+        assertEquals("rwx------", perms(keysDir))
+        assertEquals("rwx------", perms(noBackup))
+        assertEquals("rw-------", perms(File(noBackup, "db.key")))
+        assertEquals("rw-------", perms(File(keysDir, "mode")))
+    }
+
+    @Test fun startPasswordIsWiped() {
+        val pw = "secret pw".toCharArray()
+        keys(null).setStartPassword(pw)
+        assertTrue(pw.all { it == '\u0000' })
+        val again = "secret pw".toCharArray()
+        assertTrue(keys(null).unlockWithStartPassword(again))
+        assertTrue(again.all { it == '\u0000' })
+    }
+
+    @Test fun chooseStoreFollowsMode_withoutProbing() {
+        val dataDir = Files.createTempDirectory("data").toFile()
+        val k = File(dataDir, "keys").apply { mkdirs() }
+        File(k, "mode").writeText("os")
+        assertTrue(DesktopKeys.chooseStore(dataDir) is LibsecretStore) // Linux; no probe item written
+        File(k, "mode").writeText("password")
+        assertEquals(null, DesktopKeys.chooseStore(dataDir))
     }
 
     private fun assertNoPlainSecrets(vararg secrets: ByteArray) {
