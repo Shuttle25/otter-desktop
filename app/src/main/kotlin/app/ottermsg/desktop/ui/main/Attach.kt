@@ -14,13 +14,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachFile
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +45,8 @@ import app.ottermsg.desktop.platform.PhotoDecoder
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.*
 import app.ottermsg.desktop.ui.theme.Dimens
+import app.ottermsg.desktop.ui.theme.DropMenu
+import app.ottermsg.desktop.ui.theme.MenuItem
 import app.ottermsg.desktop.ui.theme.OtterTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -77,11 +75,11 @@ fun AttachButton(onPhoto: (File) -> Unit, onFile: (Path) -> Unit) {
         IconButton(onClick = { open = true }, modifier = Modifier.size(Dimens.minTouch).testTag("attach")) {
             Icon(Icons.Outlined.AttachFile, contentDescription = stringResource(Res.string.attach))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text(stringResource(Res.string.attach_photo)) }, leadingIcon = { Icon(Icons.Outlined.Image, null) },
-                onClick = { open = false; pickUnlessLocked({ chooseFile(photoTitle, images = true) }, locked)?.let(onPhoto) }, modifier = Modifier.testTag("attach_photo"))
-            DropdownMenuItem(text = { Text(stringResource(Res.string.attach_file)) }, leadingIcon = { Icon(Icons.Outlined.Description, null) },
-                onClick = { open = false; pickUnlessLocked({ chooseFile(fileTitle, images = false) }, locked)?.let { onFile(it.toPath()) } }, modifier = Modifier.testTag("attach_file"))
+        DropMenu(expanded = open, onDismiss = { open = false }) {
+            MenuItem(stringResource(Res.string.attach_photo), modifier = Modifier.testTag("attach_photo"),
+                onClick = { open = false; pickUnlessLocked({ chooseFile(photoTitle, images = true) }, locked)?.let(onPhoto) })
+            MenuItem(stringResource(Res.string.attach_file), modifier = Modifier.testTag("attach_file"),
+                onClick = { open = false; pickUnlessLocked({ chooseFile(fileTitle, images = false) }, locked)?.let { onFile(it.toPath()) } })
         }
     }
 }

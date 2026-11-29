@@ -23,6 +23,10 @@ hand from the app image (`createDistributable`).
   dropped onto the conversation. Photos open in a viewer and can be saved to Downloads.
 - **Files:** up to 1 GB in parts, with progress, cancel and resume. Downloads are explicit. «Open» uses a private
   temp folder that is swept. Risky types ask first and name the sender.
+- **Menus:** right-click menus, menu buttons and the text fields' Cut/Copy/Paste menu look like GNOME's own popover
+  menus: they open at the pointer, are keyboard-navigable, show shortcuts, and use Russian labels in the Russian UI.
+- **Connections:** TLS goes through Conscrypt, the phone's TLS engine, pinned to each node's key (the JDK's own TLS
+  cannot read the nodes' certificates).
 - **Locations:** received pins and live shares show as a card.
 - **Settings:** profile, theme, language (English/Russian), notifications and their privacy, photo auto-download,
   storage, password backup, recovery phrase, invites, network and nodes, app lock (PIN, idle timeout), «About».

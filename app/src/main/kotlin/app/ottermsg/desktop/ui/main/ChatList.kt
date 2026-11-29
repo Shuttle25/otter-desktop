@@ -18,18 +18,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -44,7 +37,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.*
+import app.ottermsg.desktop.ui.theme.ContextMenu
 import app.ottermsg.desktop.ui.theme.Dimens
+import app.ottermsg.desktop.ui.theme.MenuItem
+import app.ottermsg.desktop.ui.theme.rememberContextMenuAnchor
 import org.jetbrains.compose.resources.stringResource
 
 /** The chat's title as shown: the news chat's is localized. */
@@ -103,14 +99,15 @@ fun ChatRowItem(row: ChatRow, selected: Boolean, me: ByteArray, names: Names, on
     val statusLabel = row.status?.let { stringResource(deliveryStatusLabel(it)) }
     val unreadLabel = if (row.unread > 0) stringResource(Res.string.chats_unread, row.unread) else null
     val mutedLabel = if (row.muted) stringResource(Res.string.chats_muted_label) else null
-    var menu by remember { mutableStateOf(false) }
+    val menu = rememberContextMenuAnchor()
     val badgeBg = if (row.muted) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primary
     val badgeFg = if (row.muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary
     Box {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 72.dp)
                 .background(if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.background)
-                .onPointerEvent(PointerEventType.Press) { if (it.buttons.isSecondaryPressed) menu = true }
+                .then(menu.modifier)
+                .onPointerEvent(PointerEventType.Press) { if (it.buttons.isSecondaryPressed) menu.openAt(it.changes.first().position) }
                 .clickable(onClick = onClick)
                 .padding(horizontal = Dimens.s12, vertical = Dimens.s8)
                 .testTag("chat_row_${row.id}")
@@ -151,10 +148,9 @@ fun ChatRowItem(row: ChatRow, selected: Boolean, me: ByteArray, names: Names, on
                 }
             }
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text(stringResource(if (row.muted) Res.string.chats_unmute else Res.string.chats_mute)) },
-                leadingIcon = { Icon(if (row.muted) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff, null) },
-                onClick = { menu = false; onToggleMute(row.id, !row.muted) })
+        ContextMenu(menu) {
+            MenuItem(stringResource(if (row.muted) Res.string.chats_unmute else Res.string.chats_mute),
+                onClick = { menu.close(); onToggleMute(row.id, !row.muted) })
         }
     }
 }

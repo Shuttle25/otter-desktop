@@ -1,5 +1,6 @@
 package app.ottermsg.desktop.ui.theme
 
+import androidx.compose.foundation.LocalContextMenuRepresentation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -10,11 +11,18 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocalization
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.ottermsg.desktop.res.Res
+import app.ottermsg.desktop.res.conv_copy
+import app.ottermsg.desktop.res.menu_cut
+import app.ottermsg.desktop.res.menu_paste
+import app.ottermsg.desktop.res.menu_select_all
 import java.util.concurrent.TimeUnit
+import org.jetbrains.compose.resources.stringResource
 
 /** The phone's palette (core:ui Color.kt, guide §3), as raw ARGB so it stays testable without Compose. */
 data class OtterPalette(
@@ -105,7 +113,11 @@ fun OtterTheme(mode: ThemeMode = ThemeMode.SYSTEM, systemDark: () -> Boolean = {
     val sys = remember(mode) { mode == ThemeMode.SYSTEM && systemDark() }
     val dark = when (mode) { ThemeMode.SYSTEM -> sys; ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
     val p = if (dark) OtterPalette.Dark else OtterPalette.Light
-    CompositionLocalProvider(LocalExtra provides extra(p)) {
+    val cut = stringResource(Res.string.menu_cut); val copy = stringResource(Res.string.conv_copy)
+    val paste = stringResource(Res.string.menu_paste); val selectAll = stringResource(Res.string.menu_select_all)
+    val textMenu = remember(cut, copy, paste, selectAll) { textMenuLocalization(cut, copy, paste, selectAll) }
+    val menu = remember(textMenu) { GnomeContextMenu(textMenu) }
+    CompositionLocalProvider(LocalExtra provides extra(p), LocalLocalization provides textMenu, LocalContextMenuRepresentation provides menu) {
         MaterialTheme(colorScheme = scheme(p, dark), typography = OtterTypography, content = content)
     }
 }
