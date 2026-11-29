@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,6 +76,17 @@ import app.ottermsg.core.data.push.AppVisibility
 import app.ottermsg.core.database.model.ConversationSummary
 import app.ottermsg.core.network.ConnectionState
 import app.ottermsg.desktop.di.DesktopComponent
+import app.ottermsg.desktop.files.OpenFiles
+import app.ottermsg.desktop.prefs.DesktopPrefs
+import app.ottermsg.desktop.ui.lock.LockGate
+import app.ottermsg.desktop.ui.lock.LockModel
+import app.ottermsg.desktop.ui.settings.SettingsDeps
+import app.ottermsg.desktop.ui.settings.SettingsModel
+import app.ottermsg.desktop.ui.settings.SettingsPage
+import app.ottermsg.desktop.ui.settings.SettingsPane
+import app.ottermsg.desktop.ui.LocalSettingsMemory
+import app.ottermsg.desktop.ui.settings.settingsDeps
+import app.ottermsg.desktop.ui.theme.ThemeMode
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.*
 import app.ottermsg.desktop.ui.theme.Dimens
@@ -97,6 +110,8 @@ class MainDeps(
     val media: ConversationMedia = NoMedia,
     /** D149: the right panel's attachments (counts, previews, the tabs). */
     val shared: SharedMediaSource = SharedMediaSource.NONE,
+    /** Task 11: Settings (the ⚙ button shows only with them). */
+    val settings: SettingsDeps? = null,
 )
 
 /** [ChatSource] over the engine graph. */
@@ -109,8 +124,11 @@ class EngineChatSource(private val c: DesktopComponent) : ChatSource {
     override suspend fun setMuted(conversationId: Long, muted: Boolean) = c.conversations().setMuted(conversationId, muted)
 }
 
-fun mainDeps(c: DesktopComponent) = MainDeps(EngineChatSource(c), c.conversations(), c.personFinder(), c.groups(),
-    c.activeConversation(), c.appVisibility(), media = EngineMedia.of(c), shared = c.sharedMedia())
+fun mainDeps(c: DesktopComponent, prefs: DesktopPrefs): MainDeps {
+    val media = EngineMedia.of(c)
+    return MainDeps(EngineChatSource(c), c.conversations(), c.personFinder(), c.groups(), c.activeConversation(), c.appVisibility(),
+        media = media, shared = c.sharedMedia(), settings = settingsDeps(c, media, prefs))
+}
 
 const val CONNECTING_GRACE_MS = 2_000L
 
@@ -134,13 +152,31 @@ val SINGLE_BELOW = 600.dp
 val LIST_WIDTH = 320.dp
 val PANEL_WIDTH = 360.dp
 
-/** The signed-in app (DSK2 Task 8). [work] outlives the window (sends, drafts; drained on quit). */
+/**
+ * The signed-in app (DSK2 Task 8) behind the app lock (Task 11). [work] outlives the window (sends, drafts; drained on
+ * quit). On lock the chats are not composed at all (the open chat and its dialogs go), and the decoded pictures and the
+ * decrypted open-file copies are dropped. The engine's `theme_mode` is mirrored into [prefs] (the window's theme).
+ */
 @Composable
-fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit) {
-    val deps = remember(component) { mainDeps(component) }
+fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit, prefs: DesktopPrefs) {
+    val deps = remember(component) { mainDeps(component, prefs) }
     // D156: opened files older than an hour go, at start and every 10 minutes
     LaunchedEffect(deps) { (deps.media as? EngineMedia)?.openFolder?.sweepForever() }
-    MainContent(deps, work.scope, onQuit, work = work)
+    LaunchedEffect(component) {
+        component.settings().observeThemeMode().collect { prefs.setTheme(ThemeMode.entries.getOrElse(it) { ThemeMode.SYSTEM }) }
+    }
+    val lockScope = rememberCoroutineScope()
+    val memory = LocalSettingsMemory.current
+    val lock = remember(component) {
+        LockModel(component.appLock(), lockScope, onLocked = {
+            memory?.page = null // Settings do not reopen behind the lock
+            (deps.media as? EngineMedia)?.pictures?.clear()
+            OpenFiles.clear()
+        }, lockAfterMs = LockModel.testTimeout())
+    }
+    DisposableEffect(lock) { onDispose { lock.close() } }
+    val focused = rememberAppFocused()
+    LockGate(lock, focused, onQuit) { onLock -> MainContent(deps, work.scope, onQuit, focused = focused, work = work, onLock = onLock) }
 }
 
 /**
@@ -192,6 +228,8 @@ fun MainContent(
     deps: MainDeps, scope: CoroutineScope, onQuit: () -> Unit,
     focused: Boolean = rememberAppFocused(),
     work: AppWork = remember(scope) { AppWork(scope) },
+    /** «Заблокировать» / Ctrl+L; null while the app lock is off. */
+    onLock: (() -> Unit)? = null,
 ) {
     val quit by rememberUpdatedState(onQuit)
     val listScope = rememberCoroutineScope()
@@ -218,12 +256,26 @@ fun MainContent(
         panelModel = m
         onDispose { m?.close(); if (panelModel === m) panelModel = null }
     }
+    val memory = LocalSettingsMemory.current
+    var settingsOpen by remember { mutableStateOf(deps.settings != null && memory?.page != null) }
+    var settings by remember { mutableStateOf<SettingsModel?>(null) }
+    DisposableEffect(settingsOpen, deps) {
+        val m = deps.settings?.takeIf { settingsOpen }?.let { SettingsModel(it, scope, work, deps.io, start = memory?.page ?: SettingsPage.ROOT) }
+        settings = m
+        if (m == null) memory?.page = null
+        onDispose { m?.close(); if (settings === m) settings = null }
+    }
+    LaunchedEffect(settings) { settings?.page?.collect { memory?.page = it } }
     LaunchedEffect(focused) { deps.visibility.visible = focused }
     LaunchedEffect(conv, focused) { conv?.setVisible(focused) }
+    LaunchedEffect(settings, focused) { if (!focused) settings?.onHidden() }
+    val lock by rememberUpdatedState(onLock)
 
-    fun open(id: Long) { left = LeftPane.Chats; selected = id }
+    fun open(id: Long) { left = LeftPane.Chats; selected = id; settingsOpen = false }
+    fun openSettings() { if (deps.settings != null) { panelOpen = false; settingsOpen = true } }
     fun back(): Boolean {
         when {
+            settingsOpen -> if (settings?.back() != true) settingsOpen = false
             panelOpen -> if (panelModel?.back() != true) panelOpen = false
             left is LeftPane.NewGroup -> left = LeftPane.NewChat(NewChatModel(deps.groups.observeContacts(), deps.people, deps.io))
             left is LeftPane.NewChat -> left = LeftPane.Chats
@@ -237,7 +289,9 @@ fun MainContent(
         return when (e.key) {
             Key.Q -> { quit(); true }
             Key.K -> { quick = true; true }
-            Key.F -> { left = LeftPane.Chats; if (single) selected = null; searchFocusTick++; true }
+            Key.F -> { left = LeftPane.Chats; if (single) { selected = null; settingsOpen = false }; searchFocusTick++; true }
+            Key.L -> lock?.let { it(); true } ?: false
+            Key.Comma -> { openSettings(); deps.settings != null }
             else -> false
         }
     }
@@ -268,7 +322,8 @@ fun MainContent(
             when (val l = left) {
                 LeftPane.Chats -> ChatsPane(chats, selected, search, ::open,
                     onNewChat = { left = LeftPane.NewChat(NewChatModel(deps.groups.observeContacts(), deps.people, deps.io)) },
-                    onToggleMute = { id, m -> scope.launch { runCatching { chats.setMuted(id, m) } } })
+                    onToggleMute = { id, m -> scope.launch { runCatching { chats.setMuted(id, m) } } },
+                    onSettings = if (deps.settings != null) ({ openSettings() }) else null, onLock = onLock)
                 is LeftPane.NewChat -> NewChat(l.model, scope, onBack = { left = LeftPane.Chats }, onOpen = ::open,
                     onNewGroup = { left = LeftPane.NewGroup(NewGroupModel(deps.groups, deps.io)) })
                 is LeftPane.NewGroup -> NewGroup(l.model, scope, onBack = { back() }, onCreated = ::open)
@@ -276,6 +331,8 @@ fun MainContent(
         }
         val middle: @Composable () -> Unit = {
             val c = conv
+            val sm = settings
+            if (sm != null) key(sm) { SettingsPane(sm, onClose = { settingsOpen = false }) } else
             // one composition per chat: scroll position, dialogs and focus never carry over to the next one
             if (c != null) key(c.conversationId) {
                 Conversation(c, onBack = if (singlePane) ({ selected = null }) else null, panelOpen = panelOpen,
@@ -286,6 +343,7 @@ fun MainContent(
         if (singlePane) {
             Box(Modifier.fillMaxSize()) {
                 when {
+                    settings != null -> middle()
                     conv == null -> leftPane()
                     panelOpen -> Box(Modifier.fillMaxSize().testTag("right_panel")) { panel() }
                     else -> middle()
@@ -295,12 +353,12 @@ fun MainContent(
             Box(Modifier.width(LIST_WIDTH).fillMaxHeight().testTag("left_pane")) { leftPane() }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Box(Modifier.weight(1f).fillMaxHeight()) { middle() }
-            if (panelOpen && conv != null && !overlay) {
+            if (panelOpen && conv != null && !overlay && settings == null) {
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.width(PANEL_WIDTH).fillMaxHeight().testTag("right_panel")) { panel() }
             }
         }
-        if (panelOpen && conv != null && overlay && !singlePane) {
+        if (panelOpen && conv != null && overlay && !singlePane && settings == null) {
             Surface(shadowElevation = 8.dp, color = MaterialTheme.colorScheme.background,
                 modifier = Modifier.align(Alignment.CenterEnd).widthIn(max = PANEL_WIDTH).fillMaxWidth().fillMaxHeight().testTag("right_panel")) {
                 Row {
@@ -316,7 +374,7 @@ fun MainContent(
 
 @Composable
 private fun ChatsPane(model: ChatListModel, selected: Long?, search: FocusRequester, onOpen: (Long) -> Unit,
-                      onNewChat: () -> Unit, onToggleMute: (Long, Boolean) -> Unit) {
+                      onNewChat: () -> Unit, onToggleMute: (Long, Boolean) -> Unit, onSettings: (() -> Unit)?, onLock: (() -> Unit)?) {
     val state by model.shown.collectAsState()
     val query by model.query.collectAsState()
     val names by model.names.collectAsState()
@@ -327,8 +385,14 @@ private fun ChatsPane(model: ChatListModel, selected: Long?, search: FocusReques
             verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.main_title), style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f).semantics { heading() })
+            if (onLock != null) IconButton(onClick = onLock, modifier = Modifier.testTag("lock_now")) {
+                Icon(Icons.Outlined.Lock, contentDescription = stringResource(Res.string.lock_now_hint))
+            }
             IconButton(onClick = onNewChat, modifier = Modifier.testTag("new_chat")) {
                 Icon(Icons.Outlined.Edit, contentDescription = stringResource(Res.string.main_write))
+            }
+            if (onSettings != null) IconButton(onClick = onSettings, modifier = Modifier.testTag("open_settings")) {
+                Icon(Icons.Outlined.Settings, contentDescription = stringResource(Res.string.settings_title))
             }
         }
         ConnectionBanner(connection)

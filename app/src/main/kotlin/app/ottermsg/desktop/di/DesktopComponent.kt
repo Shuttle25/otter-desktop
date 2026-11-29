@@ -19,6 +19,7 @@ import app.ottermsg.core.data.media.PickedFileSender
 import app.ottermsg.core.data.media.SharedMediaSource
 import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.data.messaging.MessageRepository
+import app.ottermsg.core.data.network.NetworkStatus
 import app.ottermsg.core.data.news.NewsRepository
 import app.ottermsg.core.data.profile.ProfileRepository
 import app.ottermsg.core.data.push.ActiveConversation
@@ -70,6 +71,8 @@ interface DesktopComponent {
     fun liveShares(): LiveShares
     fun messageAlerts(): DesktopMessageAlerts
     fun database(): OtterDatabase
+    /** Task 11: «Состояние сети» (nodes, endpoint history). */
+    fun networkStatus(): NetworkStatus
     @ApplicationScope fun appScope(): CoroutineScope
 
     @Component.Factory

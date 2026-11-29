@@ -2,6 +2,8 @@ package app.ottermsg.desktop
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.DpSize
@@ -16,6 +18,9 @@ import app.ottermsg.desktop.keys.DesktopKeys
 import app.ottermsg.desktop.platform.DesktopDirs
 import app.ottermsg.desktop.ui.AppModel
 import app.ottermsg.desktop.ui.AppRoot
+import app.ottermsg.desktop.ui.ProvideLanguage
+import app.ottermsg.desktop.prefs.DesktopPrefs
+import app.ottermsg.desktop.prefs.Languages
 import app.ottermsg.desktop.ui.HostEngine
 import app.ottermsg.desktop.ui.main.AppWork
 import app.ottermsg.desktop.ui.main.LocalWindowKeys
@@ -68,6 +73,9 @@ fun main() {
         is SingleInstance.Result.First -> r.instance
     }
     if (opts.allowPlaintext) log.warning("plaintext node connections allowed (testing only)")
+    // Task 11: language and the theme's copy, readable before the database is open
+    val prefs = DesktopPrefs.at(dirs.dataRoot)
+    Languages.apply(prefs.language.value)
     // D156: decrypted copies of opened files go on any JVM exit (a normal quit also clears them below)
     Runtime.getRuntime().addShutdownHook(Thread { OpenFiles.clear() })
     var first = true
@@ -95,8 +103,12 @@ fun main() {
             }
             val scope = rememberCoroutineScope()
             val model = remember { AppModel(engine, scope) }
+            val language by prefs.language.collectAsState()
+            val theme by prefs.theme.collectAsState()
             CompositionLocalProvider(LocalWindowKeys provides windowKeys) {
-                OtterTheme { AppRoot(model, scope, onQuit = ::exitApplication, work = work) }
+                ProvideLanguage(language) {
+                    OtterTheme(theme) { AppRoot(model, scope, onQuit = ::exitApplication, work = work, prefs = prefs) }
+                }
             }
         }
     }

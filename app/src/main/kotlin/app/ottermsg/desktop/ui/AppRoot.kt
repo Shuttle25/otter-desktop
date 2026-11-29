@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.ottermsg.desktop.di.DesktopComponent
+import app.ottermsg.desktop.prefs.DesktopPrefs
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.app_booting
 import app.ottermsg.desktop.ui.keystate.KeyStoreLostScreen
@@ -37,7 +38,8 @@ import org.jetbrains.compose.resources.stringResource
 fun AppRoot(
     model: AppModel, scope: CoroutineScope, onQuit: () -> Unit = {},
     work: AppWork = remember(scope) { AppWork(scope) },
-    main: @Composable (DesktopComponent, String) -> Unit = { c, _ -> MainWindow(c, work, onQuit) },
+    prefs: DesktopPrefs = remember { DesktopPrefs.inMemory() },
+    main: @Composable (DesktopComponent, String) -> Unit = { c, _ -> MainWindow(c, work, onQuit, prefs) },
 ) {
     LaunchedEffect(model) { if (model.state.value == AppState.Booting) model.boot() }
     val state by model.state.collectAsState()
