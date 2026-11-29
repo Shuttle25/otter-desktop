@@ -12,12 +12,14 @@ import app.ottermsg.desktop.keys.KeyState
 import app.ottermsg.desktop.keys.KeyStoreUnavailableException
 import app.ottermsg.desktop.keys.SecretStore
 import app.ottermsg.desktop.platform.DesktopDirs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.logging.Level
@@ -33,6 +35,8 @@ class EngineHost(
     store: SecretStore?,
     private val allowPlaintext: Boolean,
     private val versionCode: Int,
+    /** How long [stop] waits for the engine's coroutines (a test seam). */
+    private val stopTimeoutMs: Long = STOP_TIMEOUT_MS,
 ) {
     /** The keys at rest: the UI sets or enters the start password here, then calls [boot] again. */
     val keys = DesktopKeys(dirs.keysDir, dirs.noBackup, store)
@@ -52,6 +56,14 @@ class EngineHost(
     private var db: OtterDatabase? = null
     @Volatile var component: DesktopComponent? = null; private set
     private var started = false
+    /**
+     * ForegroundSync's foreground()/background() share one thread: its pending-stop job is not synchronized. Also used
+     * by [stop] so the release never races a foreground() still in flight.
+     */
+    private val lifecycle = Dispatchers.Default.limitedParallelism(1)
+
+    /** False after a [stop] whose engine coroutines outlived the timeout: the database was left open (exit cleans up). */
+    @Volatile internal var lastStopClosedDatabase = true; private set
 
     /** The engine's database file: under the private data folder, never the cache. */
     val databaseFile: File get() = File(dirs.dataRoot, "otter.db")
@@ -66,14 +78,20 @@ class EngineHost(
             KeyState.KeyStoreUnavailable -> return Boot.KeyStoreUnavailable
         }
         val opened = try {
-            DesktopDatabase.open(databaseFile, keys.dbKey())
+            val key = keys.dbKey()
+            try { DesktopDatabase.open(databaseFile, key) } finally { key.fill(0) }
         } catch (_: KeyStoreUnavailableException) {
             return Boot.KeyStoreUnavailable
         } catch (_: WrongDatabaseKey) {
             return Boot.WrongDatabaseKey
         }
-        val seed = try { keys.seedWrapper() } catch (_: KeyStoreUnavailableException) { opened.close(); return Boot.KeyStoreUnavailable }
-        val c = DaggerDesktopComponent.factory().create(DesktopModule(dirs, opened, seed, allowPlaintext, versionCode))
+        val c = try {
+            val seed = try { keys.seedWrapper() } catch (_: KeyStoreUnavailableException) { opened.close(); return Boot.KeyStoreUnavailable }
+            DaggerDesktopComponent.factory().create(DesktopModule(dirs, opened, seed, allowPlaintext, versionCode))
+        } catch (e: Throwable) {
+            runCatching { opened.close() }
+            throw e
+        }
         db = opened
         component = c
         return Boot.Ready(c)
@@ -96,7 +114,7 @@ class EngineHost(
             guarded("push") { c.settings().setPushAvailable(false) } // no push provider on the desktop
             guarded("account") { c.accounts().load() }
             c.accounts().account.filterNotNull().first()
-            c.foregroundSync().foreground()
+            withContext(lifecycle) { c.foregroundSync().foreground() }
             launch { guarded("live shares") { c.liveShares().stopOrphans() } }
             launch { guarded("media sweep") { c.mediaSweeper().sweep() } }
         }
@@ -106,14 +124,22 @@ class EngineHost(
     @Synchronized
     fun stop() {
         val c = component ?: return
-        if (started) {
-            c.foregroundSync().background()
-            c.syncEngine().release(SyncEngine.FOREGROUND) // at once, not after ForegroundSync's 10 s grace
+        if (started) { // never builds the engine just to stop it
+            runBlocking(lifecycle) {
+                c.foregroundSync().background()
+                c.syncEngine().release(SyncEngine.FOREGROUND) // at once, not after ForegroundSync's 10 s grace
+                c.syncEngine().stop()
+            }
         }
-        c.syncEngine().stop()
         val job = c.appScope().coroutineContext[Job]
-        runBlocking { withTimeoutOrNull(STOP_TIMEOUT_MS) { job?.cancelAndJoin() } ?: log.warning("engine scope did not stop in time") }
-        db?.close()
+        val joined = runBlocking { withTimeoutOrNull(stopTimeoutMs) { job?.cancelAndJoin(); true } } == true
+        if (joined) {
+            db?.close()
+        } else {
+            // blocking DAO calls (libsignal stores) can't be cancelled: closing now would fail them mid-write
+            log.warning("engine scope did not stop in ${stopTimeoutMs} ms: the database is left open")
+        }
+        lastStopClosedDatabase = joined
         db = null
         component = null
         started = false

@@ -87,11 +87,34 @@ import app.ottermsg.desktop.platform.NoUpdateDownloader
 import app.ottermsg.desktop.platform.NoUpdateInstaller
 import dagger.Module
 import dagger.Provides
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.io.File
+import java.util.logging.Logger
 import javax.inject.Singleton
+
+/**
+ * Uncaught failures of the engine's app scope are logged, never thrown into a thread. Only the exception classes
+ * and stack frames are logged, not messages, which may carry user data.
+ */
+internal object EngineErrors {
+    val log: Logger = Logger.getLogger("Engine")
+    val handler = CoroutineExceptionHandler { _, e -> log.severe("uncaught in the engine scope: ${describe(e)}") }
+
+    fun describe(e: Throwable): String = buildString {
+        var t: Throwable? = e
+        var depth = 0
+        while (t != null && depth < 4) {
+            if (depth > 0) append(" <- caused by ")
+            append(t.javaClass.name)
+            t.stackTrace.take(8).forEach { append("\n    at ").append(it) }
+            t = t.cause.takeIf { it !== t }
+            depth++
+        }
+    }
+}
 
 /**
  * D151/D152: the desktop's engine graph, plain Dagger. Mirrors the phone's DataModule + DatabaseModule + AppModule +
@@ -117,7 +140,8 @@ class DesktopModule(
         NodeSelector(transport, stats, clock::now, netLog = netLog)
     @Provides @Singleton fun connector(selector: NodeSelector): NodeConnector = TransportConnector(selector)
     @Provides @Singleton fun seedVault(): SeedVault = SeedVault(seedWrapper)
-    @Provides @Singleton @ApplicationScope fun appScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Provides @Singleton @ApplicationScope fun appScope(): CoroutineScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.Default + EngineErrors.handler)
     @Provides fun appLockStore(s: SettingsAppLockStore): AppLockStore = s
     @Provides fun pinHasher(): PinHasher = Argon2PinHasher
     @Provides fun onlineApi(engine: SyncEngine): OnlineApi = engine
