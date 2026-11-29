@@ -11,6 +11,7 @@ dependencies {
     implementation(compose.desktop.currentOs); implementation(compose.material3); implementation(compose.materialIconsExtended)
     implementation(compose.components.resources)
     implementation(libs.room.runtime); implementation(libs.coroutines.swing)
+    implementation(libs.sqlite); implementation(libs.sqlite.jdbc) // D154: encrypted database driver
     implementation(libs.dagger); ksp(libs.dagger.compiler)
     testImplementation(libs.junit); testImplementation(libs.coroutines.test); testImplementation(compose.desktop.uiTestJUnit4)
 }
