@@ -1,12 +1,91 @@
 package app.ottermsg.desktop
 
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import app.ottermsg.desktop.engine.EngineHost
+import app.ottermsg.desktop.keys.DesktopKeys
+import app.ottermsg.desktop.platform.DesktopDirs
+import app.ottermsg.desktop.ui.AppModel
+import app.ottermsg.desktop.ui.AppRoot
+import app.ottermsg.desktop.ui.HostEngine
+import app.ottermsg.desktop.ui.theme.OtterTheme
+import java.awt.Dimension
+import java.awt.Frame
+import java.io.File
+import java.util.logging.Level
+import java.util.logging.Logger
+import kotlin.system.exitProcess
 
-fun main() = application {
-    Window(onCloseRequest = ::exitApplication, title = "Otter") {
-        MaterialTheme { Text("Otter") }
+/** 0.1.0 (DSK2). */
+const val VERSION_CODE = 1
+
+/** Launch options. All are for debugging and loopback testing; the defaults are what users get. */
+data class LaunchOptions(
+    /** `-Dotter.allowPlaintext=true` or `OTTER_ALLOW_PLAINTEXT=1`: allow ws:// node addresses. */
+    val allowPlaintext: Boolean,
+    /** `-Dotter.dataDir=/path`: everything (cache too) under this folder instead of the user's data folder. */
+    val dataDir: File?,
+    /**
+     * `-Dotter.keyStore=os|none`: whether the OS key store may be used. A [dataDir] override defaults to `none` (the
+     * start password), so a test instance never touches the user's real keyring item.
+     */
+    val useOsKeyStore: Boolean,
+) {
+    fun dirs(): DesktopDirs = dataDir?.let { DesktopDirs(it, File(it, "cache")) } ?: DesktopDirs.forThisUser()
+
+    companion object {
+        fun from(props: (String) -> String? = System::getProperty, env: (String) -> String? = System::getenv): LaunchOptions {
+            val dataDir = props("otter.dataDir")?.takeIf { it.isNotBlank() }?.let { File(it).absoluteFile }
+            return LaunchOptions(
+                allowPlaintext = props("otter.allowPlaintext") == "true" || env("OTTER_ALLOW_PLAINTEXT") == "1",
+                dataDir = dataDir,
+                useOsKeyStore = when (props("otter.keyStore")) { "os" -> true; "none" -> false; else -> dataDir == null },
+            )
+        }
     }
+}
+
+private val log = Logger.getLogger("Main")
+
+fun main() {
+    val opts = LaunchOptions.from()
+    val dirs = opts.dirs()
+    val instance = when (val r = SingleInstance.claim(dirs.dataRoot)) {
+        is SingleInstance.Result.Other -> exitProcess(0) // the running Otter was asked to show itself
+        is SingleInstance.Result.First -> r.instance
+    }
+    if (opts.allowPlaintext) log.warning("plaintext node connections allowed (testing only)")
+    var first = true
+    val engine = HostEngine {
+        val d = if (first) dirs.also { first = false } else opts.dirs()
+        val store = if (opts.useOsKeyStore) DesktopKeys.chooseStore(d.dataRoot) else null
+        EngineHost(d, store, opts.allowPlaintext, VERSION_CODE)
+    }
+    application(exitProcessOnExit = false) {
+        val state: WindowState = rememberWindowState(size = DpSize(1100.dp, 720.dp))
+        Window(onCloseRequest = ::exitApplication, state = state, title = "Otter") {
+            LaunchedEffect(Unit) { window.minimumSize = Dimension(480, 600) }
+            LaunchedEffect(instance) {
+                instance.showRequests.collect {
+                    state.isMinimized = false
+                    window.isVisible = true
+                    if (window.extendedState and Frame.ICONIFIED != 0) window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
+                    window.toFront(); window.requestFocus()
+                }
+            }
+            val scope = rememberCoroutineScope()
+            val model = remember { AppModel(engine, scope) }
+            OtterTheme { AppRoot(model, scope) }
+        }
+    }
+    try { engine.stop() } catch (e: Exception) { log.log(Level.WARNING, "engine stop", e) }
+    instance.close()
+    exitProcess(0)
 }
