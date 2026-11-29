@@ -459,4 +459,16 @@
     <string name="network_failures">сбоев подряд: %1$d</string>
     <string name="about_app">Otter для компьютера %1$s</string>
     <string name="about_engine">Движок: %1$s</string>
+    <!-- D155: трей, уведомления, автозапуск -->
+    <string name="tray_open">Открыть</string>
+    <string name="tray_quit">Выйти</string>
+    <string name="notif_public_text">Новое сообщение</string>
+    <string name="notif_photo">Фото</string>
+    <string name="notif_location">📍 Местоположение</string>
+    <string name="notif_live_location">📍 Трансляция местоположения</string>
+    <string name="notif_file">Файл</string>
+    <string name="news_sender">Выдра</string>
+    <string name="settings_autostart">Запускать при входе в систему</string>
+    <string name="settings_autostart_sub">Otter запустится вместе с компьютером и будет получать сообщения</string>
+    <string name="settings_autostart_unavailable">Доступно в установленной программе</string>
 </resources>

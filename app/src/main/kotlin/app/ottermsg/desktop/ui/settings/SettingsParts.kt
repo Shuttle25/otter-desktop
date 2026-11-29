@@ -70,9 +70,10 @@ fun SettingsRow(title: String, subtitle: String? = null, icon: ImageVector? = nu
 }
 
 @Composable
-fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit, icon: ImageVector? = null, tag: String? = null) {
+fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit, icon: ImageVector? = null, tag: String? = null,
+              enabled: Boolean = true) {
     Row(Modifier.fillMaxWidth().heightIn(min = if (subtitle == null) 56.dp else 72.dp)
-        .toggleable(value = checked, onValueChange = onChange, role = Role.Switch)
+        .toggleable(value = checked, onValueChange = onChange, role = Role.Switch, enabled = enabled)
         .let { if (tag != null) it.testTag(tag) else it }
         .padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(Dimens.s16)) }
@@ -80,7 +81,7 @@ fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boo
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

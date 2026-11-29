@@ -78,6 +78,12 @@ import app.ottermsg.core.network.ConnectionState
 import app.ottermsg.desktop.di.DesktopComponent
 import app.ottermsg.desktop.files.OpenFiles
 import app.ottermsg.desktop.prefs.DesktopPrefs
+import app.ottermsg.desktop.tray.AppShell
+import app.ottermsg.desktop.tray.ChatOpener
+import app.ottermsg.desktop.tray.DatabaseAlertData
+import app.ottermsg.desktop.tray.Notifier
+import app.ottermsg.desktop.tray.TrayBadge
+import kotlinx.coroutines.flow.filterNotNull
 import app.ottermsg.desktop.ui.lock.LockGate
 import app.ottermsg.desktop.ui.lock.LockModel
 import app.ottermsg.desktop.ui.settings.SettingsDeps
@@ -158,8 +164,9 @@ val PANEL_WIDTH = 360.dp
  * decrypted open-file copies are dropped. The engine's `theme_mode` is mirrored into [prefs] (the window's theme).
  */
 @Composable
-fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit, prefs: DesktopPrefs) {
+fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit, prefs: DesktopPrefs, shell: AppShell? = null) {
     val deps = remember(component) { mainDeps(component, prefs) }
+    if (shell != null) Notifications(component, prefs, shell)
     // D156: opened files older than an hour go, at start and every 10 minutes
     LaunchedEffect(deps) { (deps.media as? EngineMedia)?.openFolder?.sweepForever() }
     LaunchedEffect(component) {
@@ -176,7 +183,28 @@ fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit, p
     }
     DisposableEffect(lock) { onDispose { lock.close() } }
     val focused = rememberAppFocused()
-    LockGate(lock, focused, onQuit) { onLock -> MainContent(deps, work.scope, onQuit, focused = focused, work = work, onLock = onLock) }
+    LockGate(lock, focused, onQuit) { onLock ->
+        MainContent(deps, work.scope, onQuit, focused = focused, work = work, onLock = onLock, opener = shell?.opener)
+    }
+}
+
+/**
+ * D155: while the signed-in app runs, the engine's message alerts go to a [Notifier] posting through [shell]; the unread
+ * count of the chats that are not muted goes to the tray icon and the window title. Turning the app lock on takes back
+ * the notifications already shown (they may carry names and text).
+ */
+@Composable
+private fun Notifications(component: DesktopComponent, prefs: DesktopPrefs, shell: AppShell) {
+    DisposableEffect(component) {
+        val alerts = component.messageAlerts()
+        val notifier = Notifier(DatabaseAlertData(component.database()), shell,
+            enabled = { component.settings().notificationsEnabled() }, preview = { prefs.preview.value },
+            lockOn = { component.appLock().enabled.value }, active = component.activeConversation(), visibility = component.appVisibility())
+        alerts.listener = notifier
+        onDispose { if (alerts.listener === notifier) alerts.listener = null; shell.unread.value = 0 }
+    }
+    LaunchedEffect(component) { component.appLock().enabled.collect { if (it) shell.closeAll() } }
+    LaunchedEffect(component) { component.messages().observeSummaries().collect { shell.unread.value = TrayBadge.total(it) } }
 }
 
 /**
@@ -230,6 +258,8 @@ fun MainContent(
     work: AppWork = remember(scope) { AppWork(scope) },
     /** «Заблокировать» / Ctrl+L; null while the app lock is off. */
     onLock: (() -> Unit)? = null,
+    /** D155: a clicked notification's chat. */
+    opener: ChatOpener? = null,
 ) {
     val quit by rememberUpdatedState(onQuit)
     val listScope = rememberCoroutineScope()
@@ -368,6 +398,7 @@ fun MainContent(
             }
         }
     }
+    LaunchedEffect(opener) { opener?.pending?.filterNotNull()?.collect { id -> open(id); opener.consume(id) } }
     LaunchedEffect(searchFocusTick) { if (searchFocusTick > 0) { delay(50); runCatching { search.requestFocus() } } }
     if (quick) QuickSwitcher(chats, onDismiss = { quick = false }, onOpen = { quick = false; open(it) })
 }

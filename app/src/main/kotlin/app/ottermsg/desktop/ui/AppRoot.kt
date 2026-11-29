@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.ottermsg.desktop.di.DesktopComponent
 import app.ottermsg.desktop.prefs.DesktopPrefs
+import app.ottermsg.desktop.tray.AppShell
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.app_booting
 import app.ottermsg.desktop.ui.keystate.KeyStoreLostScreen
@@ -39,7 +40,9 @@ fun AppRoot(
     model: AppModel, scope: CoroutineScope, onQuit: () -> Unit = {},
     work: AppWork = remember(scope) { AppWork(scope) },
     prefs: DesktopPrefs = remember { DesktopPrefs.inMemory() },
-    main: @Composable (DesktopComponent, String) -> Unit = { c, _ -> MainWindow(c, work, onQuit, prefs) },
+    /** D155: notifications, the chat a notification asked for, the unread badge (null in tests). */
+    shell: AppShell? = null,
+    main: @Composable (DesktopComponent, String) -> Unit = { c, _ -> MainWindow(c, work, onQuit, prefs, shell) },
 ) {
     LaunchedEffect(model) { if (model.state.value == AppState.Booting) model.boot() }
     val state by model.state.collectAsState()

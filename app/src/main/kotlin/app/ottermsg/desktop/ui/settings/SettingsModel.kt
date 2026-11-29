@@ -72,6 +72,10 @@ class SettingsModel(
     val language: StateFlow<Language> get() = prefs.language
     val preview: StateFlow<NotificationPreview> get() = prefs.preview
     val lockOn: StateFlow<Boolean> get() = deps.lock.enabled
+    /** D155: false when run from Gradle or an IDE (no installed launcher): the switch is disabled with a hint. */
+    val autostartAvailable: Boolean get() = deps.autostart.available
+    private val _autostart = MutableStateFlow(false)
+    val autostart: StateFlow<Boolean> = _autostart
 
     private val _sizes = MutableStateFlow<Pair<Long, Long>?>(null)
     val sizes: StateFlow<Pair<Long, Long>?> = _sizes
@@ -93,7 +97,10 @@ class SettingsModel(
     val phrase: StateFlow<RecoveryPhraseModel?> = _phrase
     private var pageJob: Job? = null
 
-    init { enter(start) }
+    init {
+        enter(start)
+        if (deps.autostart.available) scope.launch { runCatching { withContext(io) { deps.autostart.isEnabled() } }.onSuccess { _autostart.value = it } }
+    }
 
     fun open(p: SettingsPage) {
         if (p == _page.value) return
@@ -142,6 +149,15 @@ class SettingsModel(
     fun setThemeMode(v: Int) { if (v in 0..2) work.launch { runCatching { withContext(io) { src.setThemeMode(v) } } } }
     fun setLanguage(v: Language) = prefs.setLanguage(v)
     fun setPreview(v: NotificationPreview) = prefs.setPreview(v)
+    /** Writes the autostart entry; the switch shows what the system then has. */
+    fun setAutostart(v: Boolean) {
+        if (!deps.autostart.available) return
+        _autostart.value = v
+        work.launch {
+            runCatching { withContext(io) { deps.autostart.setEnabled(v) } }.onFailure { log.warning("autostart not changed: ${it.javaClass.simpleName}") }
+            _autostart.value = runCatching { withContext(io) { deps.autostart.isEnabled() } }.getOrDefault(false)
+        }
+    }
     fun setListed(v: Boolean) { work.launch { runCatching { withContext(io) { src.setListed(v) } } } }
     fun setNotificationsOn(v: Boolean) { work.launch { runCatching { withContext(io) { src.setNotificationsOn(v) } } } }
     fun setPhotoAuto(auto: Boolean) {

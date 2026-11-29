@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.TravelExplore
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -112,6 +113,7 @@ private fun SettingsRoot(model: SettingsModel, onBack: () -> Unit) {
     val lockOn by model.lockOn.collectAsState()
     val listed by model.listed.collectAsState()
     val connection by model.connection.collectAsState()
+    val autostart by model.autostart.collectAsState()
     SettingsPageFrame(stringResource(Res.string.settings_title), onBack, "settings_root") {
         me?.let { m ->
             Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable { model.open(SettingsPage.PROFILE) }.testTag("settings_profile")
@@ -136,6 +138,9 @@ private fun SettingsRoot(model: SettingsModel, onBack: () -> Unit) {
             icon = Icons.Outlined.Lock, tag = "settings_app_lock") { model.open(SettingsPage.APP_LOCK) }
         SwitchRow(stringResource(Res.string.settings_catalog_listed), stringResource(Res.string.settings_catalog_listed_sub), listed,
             model::setListed, icon = Icons.Outlined.TravelExplore, tag = "settings_listed")
+        SwitchRow(stringResource(Res.string.settings_autostart),
+            stringResource(if (model.autostartAvailable) Res.string.settings_autostart_sub else Res.string.settings_autostart_unavailable),
+            autostart, model::setAutostart, icon = Icons.Outlined.PowerSettingsNew, tag = "settings_autostart", enabled = model.autostartAvailable)
         SettingsRow(stringResource(Res.string.settings_backup), icon = Icons.Outlined.CloudDone, tag = "settings_backup") { model.open(SettingsPage.BACKUP) }
         SettingsRow(stringResource(Res.string.settings_phrase), icon = Icons.Outlined.Key, tag = "settings_phrase") { model.open(SettingsPage.PHRASE) }
         SettingsRow(stringResource(connectionLabel(connection)), subtitle = connectionSubtitle(connection),

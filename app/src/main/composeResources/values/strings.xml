@@ -459,4 +459,16 @@
     <string name="network_failures">failures in a row: %1$d</string>
     <string name="about_app">Otter for computers %1$s</string>
     <string name="about_engine">Engine: %1$s</string>
+    <!-- D155: tray, notifications, autostart -->
+    <string name="tray_open">Open</string>
+    <string name="tray_quit">Quit</string>
+    <string name="notif_public_text">New message</string>
+    <string name="notif_photo">Photo</string>
+    <string name="notif_location">📍 Location</string>
+    <string name="notif_live_location">📍 Live location</string>
+    <string name="notif_file">File</string>
+    <string name="news_sender">Otter</string>
+    <string name="settings_autostart">Start Otter when I sign in</string>
+    <string name="settings_autostart_sub">Otter starts with your computer and keeps receiving messages</string>
+    <string name="settings_autostart_unavailable">Available in the installed app</string>
 </resources>

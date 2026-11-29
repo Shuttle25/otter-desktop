@@ -29,6 +29,29 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.merge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import app.ottermsg.desktop.res.Res
+import app.ottermsg.desktop.res.tray_open
+import app.ottermsg.desktop.res.tray_quit
+import app.ottermsg.desktop.tray.AppShell
+import app.ottermsg.desktop.tray.CloseAction
+import app.ottermsg.desktop.tray.FreedesktopNotifications
+import app.ottermsg.desktop.tray.NotificationSink
+import app.ottermsg.desktop.tray.OtterIcons
+import app.ottermsg.desktop.tray.TrayBadge
+import app.ottermsg.desktop.tray.TrayController
+import app.ottermsg.desktop.tray.closeAction
+import org.jetbrains.compose.resources.stringResource
+import kotlin.concurrent.thread
 import app.ottermsg.desktop.ui.theme.OtterTheme
 import java.awt.Dimension
 import java.awt.Frame
@@ -65,6 +88,38 @@ data class LaunchOptions(
 
 private val log = Logger.getLogger("Main")
 
+private fun isLinux() = System.getProperty("os.name").orEmpty().startsWith("Linux", ignoreCase = true)
+
+/**
+ * D155: the tray icon while the desktop shows one (null otherwise: closing the window then quits). Its balloons are the
+ * notifications when nothing better was found (Windows; Linux without the freedesktop service).
+ */
+@Composable
+private fun rememberTray(shell: AppShell, onToggle: () -> Unit, onOpen: () -> Unit, onQuit: () -> Unit): TrayController? {
+    val supported = remember { TrayController.supported() }
+    if (!supported) return null
+    val open = stringResource(Res.string.tray_open)
+    val quit = stringResource(Res.string.tray_quit)
+    val toggle by rememberUpdatedState(onToggle)
+    val show by rememberUpdatedState(onOpen)
+    val exit by rememberUpdatedState(onQuit)
+    var tray by remember { mutableStateOf<TrayController?>(null) }
+    DisposableEffect(open, quit) {
+        val t = runCatching {
+            TrayController(open, quit, onToggle = { toggle() }, onOpen = { show() }, onQuit = { exit() },
+                onOpenChat = { cid -> shell.opener.request(cid); show() })
+        }.onFailure { log.warning("tray icon not added: ${it.javaClass.simpleName}") }.getOrNull()
+        tray = t
+        if (t != null && shell.target === NotificationSink.NONE) shell.target = t
+        onDispose {
+            if (shell.target === t) shell.target = NotificationSink.NONE
+            t?.close()
+            if (tray === t) tray = null
+        }
+    }
+    return tray
+}
+
 fun main() {
     val opts = LaunchOptions.from()
     val dirs = opts.dirs()
@@ -88,13 +143,36 @@ fun main() {
     // sends and draft saves outlive the window: drained below before the engine stops, cancelled after it stopped
     val work = AppWork(CoroutineScope(SupervisorJob() + Dispatchers.Main))
     val windowKeys = WindowKeys()
+    // D155: notifications (Linux: the freedesktop service, found off the UI thread), the tray icon, the unread badge
+    val shell = AppShell()
+    val showNow = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    var freedesktop: FreedesktopNotifications? = null
+    if (isLinux()) thread(isDaemon = true, name = "otter-notify-probe") {
+        if (FreedesktopNotifications.available()) {
+            val icon = FreedesktopNotifications.iconFile(dirs.cache, OtterIcons.bytes(256))
+            freedesktop = FreedesktopNotifications("Otter", icon, onClick = { cid -> shell.opener.request(cid); showNow.tryEmit(Unit) })
+                .also { shell.target = it }
+        } else log.info("no freedesktop notification service")
+    }
+    val windowIcon = OtterIcons.forSize(256)?.let { BitmapPainter(it.toComposeImageBitmap()) }
     application(exitProcessOnExit = false) {
         val state: WindowState = rememberWindowState(size = DpSize(1100.dp, 720.dp))
-        Window(onCloseRequest = ::exitApplication, state = state, title = "Otter",
+        var visible by remember { mutableStateOf(true) }
+        val unread by shell.unread.collectAsState()
+        val tray = rememberTray(shell, onToggle = { if (visible) visible = false else showNow.tryEmit(Unit) },
+            onOpen = { showNow.tryEmit(Unit) }, onQuit = ::exitApplication)
+        LaunchedEffect(tray, unread) { tray?.setUnread(unread) }
+        Window(onCloseRequest = {
+            when (closeAction(tray != null)) {
+                CloseAction.HIDE -> visible = false // Otter keeps running (connected) in the tray
+                CloseAction.QUIT -> exitApplication()
+            }
+        }, state = state, visible = visible, title = TrayBadge.windowTitle(unread), icon = windowIcon,
             onPreviewKeyEvent = windowKeys::onPreview, onKeyEvent = windowKeys::onKey) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(480, 600) }
             LaunchedEffect(instance) {
-                instance.showRequests.collect {
+                merge(instance.showRequests, showNow).collect {
+                    visible = true
                     state.isMinimized = false
                     window.isVisible = true
                     if (window.extendedState and Frame.ICONIFIED != 0) window.extendedState = window.extendedState and Frame.ICONIFIED.inv()
@@ -107,11 +185,13 @@ fun main() {
             val theme by prefs.theme.collectAsState()
             CompositionLocalProvider(LocalWindowKeys provides windowKeys) {
                 ProvideLanguage(language) {
-                    OtterTheme(theme) { AppRoot(model, scope, onQuit = ::exitApplication, work = work, prefs = prefs) }
+                    OtterTheme(theme) { AppRoot(model, scope, onQuit = ::exitApplication, work = work, prefs = prefs, shell = shell) }
                 }
             }
         }
     }
+    shell.target = NotificationSink.NONE
+    freedesktop?.close()
     // the open chat's unsaved draft and any send still in flight, before the engine goes (bounded)
     if (!runBlocking { work.finish() }) log.warning("quit: pending sends or drafts did not finish in time")
     OpenFiles.clear() // D156: decrypted copies of opened files never outlive the app

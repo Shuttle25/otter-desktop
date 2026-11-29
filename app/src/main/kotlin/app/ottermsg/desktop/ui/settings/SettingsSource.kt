@@ -13,6 +13,7 @@ import app.ottermsg.core.network.ConnectionState
 import app.ottermsg.desktop.BuildInfo
 import app.ottermsg.desktop.di.DesktopComponent
 import app.ottermsg.desktop.prefs.DesktopPrefs
+import app.ottermsg.desktop.tray.Autostart
 import app.ottermsg.desktop.ui.main.EngineMedia
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,6 +76,8 @@ class SettingsDeps(
     val prefs: DesktopPrefs,
     val engineCommit: String = BuildInfo.ENGINE_COMMIT,
     val version: String = BuildInfo.VERSION,
+    /** D155: «Запускать при входе в систему». */
+    val autostart: Autostart = Autostart.NONE,
 )
 
 /** [SettingsSource] over the engine graph. */
@@ -114,4 +117,5 @@ class EngineBackupControl(private val c: DesktopComponent) : BackupControl {
 fun settingsDeps(c: DesktopComponent, media: EngineMedia?, prefs: DesktopPrefs) = SettingsDeps(
     EngineSettingsSource(c, media), c.appLock(), EngineBackupControl(c),
     seed = { c.accounts().load()?.seed?.copyOf() ?: error("no account") }, prefs = prefs,
+    autostart = Autostart.forThisSystem(),
 )
