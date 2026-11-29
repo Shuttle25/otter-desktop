@@ -55,4 +55,33 @@ class PhotoDecoderTest {
         lru.put("c", ByteArray(4))
         assertNull(lru["b"]); assertNotNull(lru["a"]); assertNotNull(lru["c"])
     }
+
+    /** [head] then [tail] zero bytes, counting what was read. */
+    private class Counting(head: ByteArray, tail: Long) : java.io.InputStream() {
+        private val h = head.inputStream(); private var left = tail; var read = 0L
+        override fun read(): Int = (h.read().takeIf { it >= 0 } ?: if (left-- > 0) 0 else -1).also { if (it >= 0) read++ }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = h.read(b, off, len)
+            if (n > 0) { read += n; return n }
+            if (left <= 0) return -1
+            val m = minOf(len.toLong(), left).toInt(); java.util.Arrays.fill(b, off, off + m, 0); left -= m; read += m; return m
+        }
+    }
+
+    @Test fun streamDecodeReadsTheHeaderFirstAndRefusesHugeSourcesWithoutReadingThem() {
+        val streams = mutableListOf<Counting>()
+        val huge = pngHeader(20_000, 20_000).copyOf(33) // signature + IHDR
+        assertNull(PhotoDecoder.decode({ Counting(huge, 100L shl 20).also { streams += it } }, 400))
+        assertEquals(1, streams.size) // never opened a second time to decode
+        assertTrue(streams.single().read < 1L shl 20) // and the 100 MB behind the header were not read
+    }
+
+    @Test fun streamDecodeSubsamples() {
+        val jpeg = TestImages.jpeg(2000, 1000)
+        var opens = 0
+        val img = PhotoDecoder.decode({ opens++; jpeg.inputStream() }, 400)!!
+        assertEquals(500, img.width)
+        assertEquals(2, opens) // bounds, then the subsampled decode
+        assertNull(PhotoDecoder.decode({ null }, 400))
+    }
 }

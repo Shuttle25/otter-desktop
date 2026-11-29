@@ -1,6 +1,7 @@
 package app.ottermsg.desktop.ui.main
 
 import androidx.compose.ui.graphics.ImageBitmap
+import app.ottermsg.core.crypto.BlobCipher
 import app.ottermsg.core.data.location.UpdatePolicy
 import app.ottermsg.core.data.media.DownloadResult
 import app.ottermsg.core.data.media.FileUi
@@ -27,11 +28,10 @@ data class PhotoUi(val width: Int, val height: Int, val state: PhotoState, val p
     override fun hashCode() = ((width * 31 + height) * 31 + state.hashCode()) * 31 + (progress?.hashCode() ?: 0)
 }
 
-private const val CHUNK = 256 * 1024 // BlobCipher.CHUNK
 
 /** The phone's photoUi: attachment row → bubble state. */
 fun photoUi(a: AttachmentEntity): PhotoUi {
-    val chunks = ((a.size + CHUNK - 1) / CHUNK).toInt().coerceAtLeast(1)
+    val chunks = ((a.size + BlobCipher.CHUNK - 1) / BlobCipher.CHUNK).toInt().coerceAtLeast(1)
     val progress = (a.doneChunks.toFloat() / chunks).coerceIn(0f, 1f)
     val state = when (a.state) {
         AttachmentState.UPLOADING -> PhotoState.Uploading
@@ -108,7 +108,8 @@ interface ConversationMedia {
     suspend fun photo(localId: Long, maxPx: Int): ImageBitmap? = null
     /** The photo is here but can't be decoded safely (C21): «Фото повреждено». */
     fun corrupt(localId: Long): Boolean = false
-    suspend fun thumb(bytes: ByteArray?): ImageBitmap? = null
+    /** Message [localId]'s sender thumbnail [bytes], decoded (cached per message). */
+    suspend fun thumb(localId: Long, bytes: ByteArray?): ImageBitmap? = null
     /** Decrypts file [localId] into the private open folder and opens it with the system's app. */
     suspend fun openFile(localId: Long): Boolean = false
     suspend fun saveFile(localId: Long): File? = null

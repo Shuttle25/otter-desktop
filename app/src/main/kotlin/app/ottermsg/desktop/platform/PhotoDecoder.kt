@@ -3,6 +3,7 @@ package app.ottermsg.desktop.platform
 import app.ottermsg.core.data.media.PhotoReaders
 import java.awt.image.BufferedImage
 import java.io.File
+import java.io.InputStream
 import javax.imageio.ImageIO
 import javax.imageio.stream.ImageInputStream
 import javax.imageio.stream.MemoryCacheImageInputStream
@@ -21,6 +22,35 @@ object PhotoDecoder {
     /** A local file (the send sheet's preview), same bounds. */
     fun decode(file: File, maxPx: Int): BufferedImage? =
         runCatching { ImageIO.createImageInputStream(file)?.use { read(it, maxPx) } }.getOrNull()
+
+    /**
+     * A photo that is only available as a stream (the engine decrypts on the fly): [open] is called once for the
+     * header and, when the bounds allow it, once more for the subsampled decode. The whole photo is never in memory.
+     */
+    fun decode(open: () -> InputStream?, maxPx: Int): BufferedImage? = runCatching {
+        val (w, h) = open()?.use { bounds(it) } ?: return null
+        val sample = PhotoReaders.sampleFor(w, h, maxPx) ?: return null
+        open()?.use { read(it, sample) }
+    }.getOrNull()
+
+    /** The size in [s]'s header, reading no further; null when no reader knows it. */
+    fun bounds(s: InputStream): Pair<Int, Int>? = runCatching {
+        MemoryCacheImageInputStream(s).use { iis ->
+            val reader = ImageIO.getImageReaders(iis).asSequence().firstOrNull() ?: return null
+            try { reader.setInput(iis, true, true); reader.getWidth(0) to reader.getHeight(0) } finally { reader.dispose() }
+        }
+    }.getOrNull()
+
+    /** Decodes [s] subsampled by [sample] (forward-only: what was decoded is not kept in the stream's cache). */
+    fun read(s: InputStream, sample: Int): BufferedImage? = runCatching {
+        MemoryCacheImageInputStream(s).use { iis ->
+            val reader = ImageIO.getImageReaders(iis).asSequence().firstOrNull() ?: return null
+            try {
+                reader.setInput(iis, true, true)
+                reader.read(0, reader.defaultReadParam.apply { if (sample > 1) setSourceSubsampling(sample, sample, 0, 0) })
+            } finally { reader.dispose() }
+        }
+    }.getOrNull()
 
     /** The sender's thumbnail (its header can claim any size): bounded like a photo. */
     fun thumb(bytes: ByteArray?): BufferedImage? = bytes?.let { decode(it, PhotoReaders.THUMB_MAX_PX) }

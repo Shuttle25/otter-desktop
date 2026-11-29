@@ -193,6 +193,27 @@ class AttachFlowTest {
         assertFalse(p.exists())
     }
 
+    @Test fun failingCopyOfAPickedPhotoLeavesNoTempFile() = runTest {
+        val store = FakeConversationStore(); val media = FakeMedia(tmp.root)
+        val m = model(store, media); runCurrent()
+        val ev = events(m); runCurrent()
+        val p = tmp.newFile("gone.jpg")
+        m.pickPhoto(p)
+        p.delete() // removed after picking: the copy fails
+        m.sendPhoto(""); runCurrent()
+        assertEquals(listOf<FileEvent>(FileEvent.PhotoUnreadable), ev)
+        assertTrue(store.photos.isEmpty())
+        assertTrue(tmp.root.listFiles()!!.none { it.name.startsWith("otter") })
+    }
+
+    @Test fun closingTheChatDropsAPastedImage() = runTest {
+        val m = model(FakeConversationStore(), FakeMedia(tmp.root)); runCurrent()
+        m.pasteImage(BufferedImage(20, 10, BufferedImage.TYPE_INT_RGB)); runCurrent()
+        val f = m.pendingPhoto.value!!.file
+        m.close(); runCurrent()
+        assertFalse(f.exists())
+    }
+
     @Test fun downloadOpenAndSaveResults() = runTest {
         val media = FakeMedia(tmp.root)
         val m = model(FakeConversationStore(), media); runCurrent()

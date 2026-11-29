@@ -136,7 +136,7 @@ class FileButtons(val onDownload: () -> Unit = {}, val onCancel: () -> Unit = {}
 @Composable
 fun FileContent(localId: Long, f: FileUi?, maxW: Dp, onContainer: Color, metaColor: Color, images: PhotoImages, buttons: FileButtons) {
     val bytes = f?.takeIf { it.original }?.thumb
-    val thumb by produceState<ImageBitmap?>(null, bytes?.contentHashCode()) { value = images.thumb(bytes) }
+    val thumb by produceState<ImageBitmap?>(null, bytes?.contentHashCode()) { value = images.thumb(localId, bytes) }
     Column(Modifier.testTag("file_$localId")) {
         thumb?.let { OriginalThumb(it, min(maxW, PhotoMaxWidth) - 8.dp) }
         Row(Modifier.widthIn(min = min(FILE_MIN_WIDTH, maxW)).padding(start = Dimens.s12, end = Dimens.s12, top = Dimens.s8),

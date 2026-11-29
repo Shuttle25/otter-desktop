@@ -44,13 +44,13 @@ import org.jetbrains.compose.resources.stringResource
 interface PhotoImages {
     suspend fun photo(localId: Long, maxPx: Int): ImageBitmap?
     fun corrupt(localId: Long): Boolean
-    suspend fun thumb(bytes: ByteArray?): ImageBitmap?
+    suspend fun thumb(localId: Long, bytes: ByteArray?): ImageBitmap?
 }
 
 object NoPhotoImages : PhotoImages {
     override suspend fun photo(localId: Long, maxPx: Int): ImageBitmap? = null
     override fun corrupt(localId: Long) = false
-    override suspend fun thumb(bytes: ByteArray?): ImageBitmap? = null
+    override suspend fun thumb(localId: Long, bytes: ByteArray?): ImageBitmap? = null
 }
 
 val PhotoMaxWidth = 400.dp
@@ -81,7 +81,7 @@ fun PhotoContent(localId: Long, p: PhotoUi?, width: Dp, images: PhotoImages, onD
             images.photo(localId, maxPx)?.let { image = it; full = true; corrupt = false; return@LaunchedEffect }
             corrupt = images.corrupt(localId)
         }
-        if (!full) image = images.thumb(p?.thumb)
+        if (!full) image = images.thumb(localId, p?.thumb)
     }
     val shown = full && state == PhotoState.Ready
     Box(Modifier.padding(4.dp).width(width).height(photoHeight(p, width)).clip(RoundedCornerShape(PhotoRadius))

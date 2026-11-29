@@ -337,6 +337,7 @@ class ConversationModel(
         unregisterQuit()
         val t = _text.value
         if (t != savedDraft && savedDraft != null) work.launch { saveDraft(t) }
+        dropTemp(_pendingPhoto.value) // a pasted image never outlives its chat
         scope.cancel()
     }
 
@@ -395,7 +396,9 @@ class ConversationModel(
                     if (original) media.sendOriginalPhoto(conversationId, p.file, caption, asIs)
                     else {
                         // the engine deletes the source it compressed: hand it Otter's own copy, never the user's file
-                        val src = if (p.temp) p.file else media.newTempFile(".img").also { p.file.copyTo(it, overwrite = true) }
+                        val src = if (p.temp) p.file else media.newTempFile(".img").also { copy ->
+                            try { p.file.copyTo(copy, overwrite = true) } catch (e: Exception) { copy.delete(); throw e }
+                        }
                         val id = try { store.sendPhoto(conversationId, src, caption) } catch (e: Exception) { null.also { log.log(Level.WARNING, "photo not sent: ${e.javaClass.simpleName}") } }
                         if (id == null && src != p.file) src.delete()
                         (if (id != null) SendFileResult.Ok else SendFileResult.Unreadable) to id
@@ -456,7 +459,7 @@ class ConversationModel(
     }
 
     private fun dropTemp(p: PendingPhoto?) {
-        if (p?.temp == true) scope.launch { runCatching { withContext(io) { p.file.delete() } } }
+        if (p?.temp == true) work.launch { runCatching { withContext(io) { p.file.delete() } } }
     }
 
     fun downloadPhoto(localId: Long) { scope.launch { runCatching { media.downloadPhoto(localId) } } }
@@ -472,7 +475,7 @@ class ConversationModel(
 
     suspend fun photo(localId: Long, maxPx: Int): ImageBitmap? = media.photo(localId, maxPx)
     fun photoCorrupt(localId: Long): Boolean = media.corrupt(localId)
-    suspend fun thumb(bytes: ByteArray?): ImageBitmap? = media.thumb(bytes)
+    suspend fun thumb(localId: Long, bytes: ByteArray?): ImageBitmap? = media.thumb(localId, bytes)
 
     companion object {
         const val DRAFT_DEBOUNCE_MS = 500L

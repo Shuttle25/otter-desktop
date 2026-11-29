@@ -61,6 +61,15 @@ class OpenFolderTest {
         assertNull(f.decrypt(1))
     }
 
+    @Test fun failedLaunchDeletesTheCopy() = runBlocking {
+        val dir = File(tmp.root, "open")
+        val f = folder(dir, mapOf(1L to { plain("a.pdf", byteArrayOf(1)) }), launch = false)
+        assertFalse(f.open(1))
+        assertEquals(1, launched.size)
+        assertFalse(launched.single().exists())
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
+
     @Test fun sweepDeletesOnlyOldCopiesAndClearDeletesAll() = runBlocking {
         val dir = File(tmp.root, "open")
         val f = folder(dir, mapOf(1L to { plain("old.txt", byteArrayOf(1)) }, 2L to { plain("new.txt", byteArrayOf(2)) }))

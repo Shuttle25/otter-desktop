@@ -25,6 +25,9 @@ class Downloads(
         plain.use { p -> save(p.name) { p.writeTo(it) } }
     }
 
+    /** Saves the plaintext stream [input] (a photo, decrypted on the fly) as [name]; the saved file, or null. The caller closes it. */
+    suspend fun saveStream(name: String, input: java.io.InputStream): File? = withContext(io) { save(name) { input.copyTo(it) } }
+
     /** Saves [bytes] (a photo) as [name]; the saved file, or null. */
     suspend fun saveBytes(name: String, bytes: ByteArray): File? = withContext(io) { save(name) { it.write(bytes) } }
 

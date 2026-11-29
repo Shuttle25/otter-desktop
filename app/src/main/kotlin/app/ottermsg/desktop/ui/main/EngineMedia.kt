@@ -1,7 +1,6 @@
 package app.ottermsg.desktop.ui.main
 
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import app.ottermsg.core.data.media.DownloadResult
 import app.ottermsg.core.data.media.FileTransfers
 import app.ottermsg.core.data.media.FileUi
@@ -16,23 +15,19 @@ import app.ottermsg.desktop.files.Downloads
 import app.ottermsg.desktop.files.OpenFiles
 import app.ottermsg.desktop.files.OpenFolder
 import app.ottermsg.desktop.files.PlainFile
-import app.ottermsg.desktop.platform.ImageLru
-import app.ottermsg.desktop.platform.PhotoDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /** [ConversationMedia] over the engine graph: shared transfers, ImageIO decoding, the open folder and Downloads. */
 class EngineMedia(
     private val photosEngine: PhotoTransfers, private val transfers: FileTransfers, private val sender: PickedFileSender,
     private val mediaFiles: MediaFiles, val openFolder: OpenFolder, private val downloads: Downloads,
 ) : ConversationMedia {
-    private val cache = ImageLru<String, ImageBitmap>(CACHE_BYTES) { it.width.toLong() * it.height * 4 }
-    private val thumbs = ImageLru<Int, ImageBitmap>(THUMB_CACHE_BYTES) { it.width.toLong() * it.height * 4 }
-    private val corrupt: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    /** Decoded pictures (memory only; Task 11 may clear them on lock). */
+    val pictures = PhotoPictures(photosEngine::openPhoto)
 
     override fun photos(conversationId: Long): Flow<Map<Long, AttachmentEntity>> = photosEngine.observe(conversationId)
     override fun files(conversationId: Long): Flow<Map<Long, FileUi>> = transfers.observeFiles(conversationId)
@@ -40,31 +35,15 @@ class EngineMedia(
     override suspend fun downloadFile(localId: Long): DownloadResult = withContext(Dispatchers.IO) { transfers.downloadFile(localId) }
     override suspend fun cancelFile(localId: Long) = withContext(Dispatchers.IO) { transfers.cancel(localId) }
 
-    override suspend fun photo(localId: Long, maxPx: Int): ImageBitmap? {
-        val k = "$localId:$maxPx"
-        cache[k]?.let { return it }
-        return withContext(Dispatchers.IO) {
-            val bytes = photosEngine.photoBytes(localId) ?: return@withContext null
-            val img = PhotoDecoder.decode(bytes, maxPx)?.toComposeImageBitmap()
-            if (img == null) corrupt += localId else { corrupt -= localId; cache.put(k, img) }
-            img
-        }
-    }
-
-    override fun corrupt(localId: Long): Boolean = localId in corrupt
-
-    override suspend fun thumb(bytes: ByteArray?): ImageBitmap? {
-        val b = bytes ?: return null
-        val k = b.contentHashCode()
-        thumbs[k]?.let { return it }
-        return withContext(Dispatchers.IO) { PhotoDecoder.thumb(b)?.toComposeImageBitmap()?.also { thumbs.put(k, it) } }
-    }
+    override suspend fun photo(localId: Long, maxPx: Int): ImageBitmap? = pictures.photo(localId, maxPx)
+    override fun corrupt(localId: Long): Boolean = pictures.corrupt(localId)
+    override suspend fun thumb(localId: Long, bytes: ByteArray?): ImageBitmap? = pictures.thumb(localId, bytes)
 
     override suspend fun openFile(localId: Long): Boolean = openFolder.open(localId)
     override suspend fun saveFile(localId: Long): File? = downloads.saveToDownloads(localId)
     override suspend fun savePhoto(localId: Long): File? {
-        val bytes = photosEngine.photoBytes(localId) ?: return null
-        return downloads.saveBytes("Otter_${System.currentTimeMillis()}.jpg", bytes)
+        val input = photosEngine.openPhoto(localId) ?: return null
+        return input.use { downloads.saveStream("Otter_${System.currentTimeMillis()}.jpg", it) }
     }
 
     override suspend fun sendFile(conversationId: Long, file: PickedFile, caption: String): Pair<SendFileResult, Long?> =
@@ -75,8 +54,6 @@ class EngineMedia(
     override fun newTempFile(suffix: String): File = File(mediaFiles.tempDir("pick"), UUID.randomUUID().toString() + suffix)
 
     companion object {
-        private const val CACHE_BYTES = 96L shl 20
-        private const val THUMB_CACHE_BYTES = 8L shl 20
 
         /** Built once per signed-in engine; also becomes [OpenFiles.folder] (cleared on lock and quit). */
         fun of(c: DesktopComponent): EngineMedia {

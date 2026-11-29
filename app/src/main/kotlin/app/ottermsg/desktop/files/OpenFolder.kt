@@ -16,7 +16,8 @@ import java.util.logging.Logger
  * DSK2 (D156): «Открыть» for a received or sent file. Another app needs the plaintext on disk, so it is decrypted into
  * a private folder ([dir], 0700): `~/.cache/otter-desktop/open` on Linux, `%LOCALAPPDATA%\Otter\open` on Windows. Each
  * file gets its own random subfolder (0700) so it keeps the share's name; the file is 0600. Copies older than an hour
- * are swept at start and every 10 minutes, and everything goes on lock and quit ([clear]).
+ * are swept at start and every 10 minutes, and everything goes on lock and quit ([clear]). On Windows there are no
+ * POSIX modes: privacy rests on the ACL of `%LOCALAPPDATA%` (the user's own profile, not readable by other users).
  */
 class OpenFolder(
     val dir: File,
@@ -28,7 +29,7 @@ class OpenFolder(
     /** Decrypts file [localId] and hands it to the system's app for its type; false when either step fails. */
     suspend fun open(localId: Long): Boolean = withContext(io) {
         val f = decrypt(localId) ?: return@withContext false
-        runCatching { launcher(f) }.getOrDefault(false)
+        runCatching { launcher(f) }.getOrDefault(false).also { opened -> if (!opened) f.parentFile.deleteRecursively() }
     }
 
     /** The plaintext copy of file [localId] in its own subfolder, or null (nothing is left behind on failure). */

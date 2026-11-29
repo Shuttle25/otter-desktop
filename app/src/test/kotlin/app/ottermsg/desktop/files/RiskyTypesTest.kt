@@ -7,7 +7,9 @@ import org.junit.Test
 class RiskyTypesTest {
     @Test fun desktopListCaseInsensitive() {
         listOf("setup.exe", "a.MSI", "run.bat", "x.cmd", "s.ps1", "v.vbs", "app.js", "tool.jar", "link.lnk", "saver.scr", "install.sh",
-            "pkg.deb", "Otter.AppImage", "installer.run", "otter.desktop").forEach { assertTrue(it, RiskyTypes.risky(it)) }
+            "pkg.deb", "Otter.AppImage", "installer.run", "otter.desktop",
+            "a.hta", "b.cpl", "c.msc", "d.msp", "e.pif", "f.wsf", "g.wsh", "h.scf", "link.URL", "setup.inf", "app.appref-ms",
+            "tool.py", "gui.pyw", "Otter.dmg", "Otter.pkg", "run.command", "otter.rpm").forEach { assertTrue(it, RiskyTypes.risky(it)) }
     }
 
     @Test fun engineListIncluded() {

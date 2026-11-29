@@ -27,6 +27,15 @@ class DownloadsTest {
         assertArrayEquals(byteArrayOf(1), File(dir, "file (1).pdf").readBytes())
     }
 
+    @Test fun hostileAndReservedNamesStayInTheFolder() = runBlocking {
+        val dir = tmp.newFolder("Downloads")
+        val names = listOf("../../evil.sh", "..\\up.txt", "CON", "nul.txt", "com1.log", "a:b*c?.txt", "...")
+        val d = Downloads({ dir }, { id -> PlainFile(names[id.toInt()], { it.write(1) }) }, Dispatchers.Unconfined)
+        val saved = names.indices.map { d.saveToDownloads(it.toLong())!! }
+        saved.forEach { assertEquals(dir.canonicalFile, it.canonicalFile.parentFile) }
+        assertEquals(listOf(".._.._evil.sh", ".._up.txt", "_CON", "_nul.txt", "_com1.log", "a_b_c_.txt", "file"), saved.map { it.name })
+    }
+
     @Test fun failedSaveLeavesNothingAndMissingFileIsNull() = runBlocking {
         val dir = tmp.newFolder("Downloads")
         val d = Downloads({ dir }, { id -> if (id == 1L) PlainFile("a.bin", { throw IOException("boom") }) else null }, Dispatchers.Unconfined)
