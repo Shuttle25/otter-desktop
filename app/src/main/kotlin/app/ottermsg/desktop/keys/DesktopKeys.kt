@@ -7,6 +7,9 @@ import java.security.SecureRandom
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
+/** The OS key store could not be used (locked, IPC/DPAPI error, native library missing). The message has no secrets. */
+class KeyStoreUnavailableException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+
 sealed class KeyState {
     /** The KEK is at hand: [DesktopKeys.dbKey] and [DesktopKeys.seedWrapper] work. */
     data object Ready : KeyState()
@@ -23,9 +26,13 @@ sealed class KeyState {
  * when there is none; `keys/mode` records which (`os` / `password`), so a vanished keyring reads as [KeyState.KeyStoreLost]
  * instead of a silent switch, and a `db.key` without a mode is never re-keyed. The KEK never touches disk; it wraps
  * (via subkeys) the engine's random database key in `<noBackupDir>/db.key` and the recovery seed ([seedWrapper]).
+ *
+ * Threading: [state], [dbKey] and [seedWrapper] may block on the OS key store, including a keyring unlock prompt that
+ * waits for the user; call them off the UI thread. Store failures (errors, missing native library) surface as
+ * [KeyState.KeyStoreUnavailable] from [state] and [KeyStoreUnavailableException] from the key getters.
  */
 class DesktopKeys(private val keysDir: File, private val noBackupDir: File, private val store: SecretStore?) {
-    private val modeFile = File(keysDir, "mode")
+    private val modeFile = File(keysDir, MODE_FILE)
     private val dbKeyFile = File(noBackupDir, "db.key")
     private val startPassword = StartPassword(keysDir)
     private var kek: ByteArray? = null
@@ -45,7 +52,7 @@ class DesktopKeys(private val keysDir: File, private val noBackupDir: File, priv
             }
             MODE_OS -> {
                 if (store == null) return KeyState.KeyStoreLost
-                val k = try { store.load(KEK) } catch (_: Exception) { return KeyState.KeyStoreUnavailable }
+                val k = try { storeCall { store.load(KEK) } } catch (_: KeyStoreUnavailableException) { return KeyState.KeyStoreUnavailable }
                 if (k == null) KeyState.KeyStoreLost else { kek = k; KeyState.Ready }
             }
             else -> KeyState.NeedsStartPassword(firstTime = false)
@@ -91,23 +98,38 @@ class DesktopKeys(private val keysDir: File, private val noBackupDir: File, priv
     private fun requireKek(): ByteArray {
         kek?.let { return it }
         val s = state()
+        if (s == KeyState.KeyStoreUnavailable) throw KeyStoreUnavailableException("the key store is not available")
         check(s == KeyState.Ready) { "keys are not available: $s" }
         kek?.let { return it }
         // first run with an OS store (mode == null, no db.key): create the KEK, check the store kept it, then record the mode
         val st = store!!
-        val k = st.load(KEK) ?: ByteArray(32).also(SecureRandom()::nextBytes).also { st.save(KEK, it) }
-        check(st.load(KEK)?.contentEquals(k) == true) { "the key store did not keep the key" }
+        val k = storeCall { st.load(KEK) ?: ByteArray(32).also(SecureRandom()::nextBytes).also { st.save(KEK, it) } }
+        if (storeCall { st.load(KEK) }?.contentEquals(k) != true) throw KeyStoreUnavailableException("the key store did not keep the key")
         writeAtomically(modeFile, MODE_OS.toByteArray())
         kek = k
         return k
     }
 
-    private fun mode(): String? = modeFile.takeIf { it.exists() }?.readText()?.trim()
+    private fun mode(): String? = readMode(modeFile)
+
+    /** Runs a store operation; any failure, including a [LinkageError] from loading the native library, becomes typed. */
+    private inline fun <T> storeCall(op: () -> T): T = try {
+        op()
+    } catch (e: Exception) {
+        throw KeyStoreUnavailableException("the key store failed: ${e.javaClass.simpleName}", e)
+    } catch (e: LinkageError) {
+        throw KeyStoreUnavailableException("the key store library is missing: ${e.javaClass.simpleName}", e)
+    }
 
     companion object {
         private const val KEK = "kek"
         private const val MODE_OS = "os"
         private const val MODE_PASSWORD = "password"
+        /** `keys/mode`, relative to the keys directory (`<dataDir>/keys`). */
+        private const val KEYS_DIR = "keys"
+        private const val MODE_FILE = "mode"
+
+        private fun readMode(f: File): String? = f.takeIf { it.exists() }?.readText()?.trim()
 
         /**
          * The store for `<dataDir>/keys` ([app.ottermsg.desktop.platform.DesktopDirs.keysDir]): DPAPI on Windows; on Linux
@@ -115,8 +137,9 @@ class DesktopKeys(private val keysDir: File, private val noBackupDir: File, priv
          * `password` mode, and on first run only if a probe round trip works (else null: start password mode).
          */
         fun chooseStore(dataDir: File): SecretStore? {
-            if (DpapiStore.isWindows()) return DpapiStore(File(dataDir, "keys"))
-            return when (File(dataDir, "keys/mode").takeIf { it.exists() }?.readText()?.trim()) {
+            val keysDir = File(dataDir, KEYS_DIR)
+            if (DpapiStore.isWindows()) return DpapiStore(keysDir)
+            return when (readMode(File(keysDir, MODE_FILE))) {
                 MODE_OS -> LibsecretStore()
                 MODE_PASSWORD -> null
                 else -> LibsecretStore().takeIf { it.available() }

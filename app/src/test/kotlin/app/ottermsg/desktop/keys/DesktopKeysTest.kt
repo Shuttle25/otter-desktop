@@ -118,6 +118,30 @@ class DesktopKeysTest {
         assertTrue(store.items.containsKey("kek"))
     }
 
+    @Test fun missingNativeLibrary_isUnavailable() {
+        val db = keys().dbKey()
+        store.failure = { UnsatisfiedLinkError("libsecret-1") }
+        val k = keys()
+        assertEquals(KeyState.KeyStoreUnavailable, k.state())
+        try { k.dbKey(); throw AssertionError("dbKey while unavailable") } catch (_: KeyStoreUnavailableException) {}
+        store.failure = null
+        assertArrayEquals(db, k.dbKey())
+    }
+
+    @Test fun firstRunStoreErrors_areTyped() {
+        for (f in listOf<() -> Throwable>({ UnsatisfiedLinkError("libsecret-1") }, { SecretStoreException("locked") })) {
+            store.failure = f
+            val k = keys()
+            assertEquals(KeyState.Ready, k.state()) // first run does not touch the store in state()
+            try { k.dbKey(); throw AssertionError("dbKey with a failing store") } catch (_: KeyStoreUnavailableException) {}
+            try { k.seedWrapper(); throw AssertionError("seedWrapper with a failing store") } catch (_: KeyStoreUnavailableException) {}
+            assertFalse(File(keysDir, "mode").exists())
+            assertFalse(File(noBackup, "db.key").exists())
+        }
+        store.failure = null
+        assertEquals(32, keys().dbKey().size)
+    }
+
     @Test fun kekLoadedOnceByState() {
         keys().dbKey()
         store.loads = 0

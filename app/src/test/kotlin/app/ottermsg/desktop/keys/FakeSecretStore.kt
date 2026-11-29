@@ -3,7 +3,7 @@ package app.ottermsg.desktop.keys
 class FakeSecretStore : SecretStore {
     val items = HashMap<String, ByteArray>()
     /** When set, every operation fails like a locked keyring / D-Bus timeout. */
-    var failure: (() -> Exception)? = null
+    var failure: (() -> Throwable)? = null
     var loads = 0
     private fun fail() { failure?.let { throw it() } }
     override fun available() = failure == null
