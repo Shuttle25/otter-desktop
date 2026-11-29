@@ -49,7 +49,10 @@ class FakeMedia(private val tmp: File) : ConversationMedia {
     override suspend fun sendFile(conversationId: Long, file: PickedFile, caption: String): Pair<SendFileResult, Long?> {
         files += file.nameAndSize().first to caption; return fileResult
     }
+    /** When set, sends wait for it (a send still running). */
+    var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> {
+        gate?.await()
         originals += Triple(file, caption, asIs); return originalResults.removeFirstOrNull() ?: (SendFileResult.Ok to 201L)
     }
     override suspend fun downloadFile(localId: Long) = download
@@ -210,6 +213,32 @@ class AttachFlowTest {
         val m = model(FakeConversationStore(), FakeMedia(tmp.root)); runCurrent()
         m.pasteImage(BufferedImage(20, 10, BufferedImage.TYPE_INT_RGB)); runCurrent()
         val f = m.pendingPhoto.value!!.file
+        m.close(); runCurrent()
+        assertFalse(f.exists())
+    }
+
+    @Test fun closingWhileAPastedImageIsSendingKeepsItUntilTheSendEnds() = runTest {
+        val media = FakeMedia(tmp.root)
+        val m = model(FakeConversationStore(), media); runCurrent()
+        m.pasteImage(BufferedImage(20, 10, BufferedImage.TYPE_INT_RGB)); runCurrent()
+        val f = m.pendingPhoto.value!!.file
+        media.gate = kotlinx.coroutines.CompletableDeferred()
+        m.setPhotoOriginal(true); m.sendPhoto(""); runCurrent()
+        m.close(); runCurrent() // switched chats mid-send
+        assertTrue("the send still reads it", f.exists())
+        media.gate!!.complete(Unit); runCurrent()
+        assertEquals(f, media.originals.single().first)
+        assertFalse("gone once the send ended", f.exists())
+    }
+
+    @Test fun closingAfterAFailedSendStillDropsThePastedImage() = runTest {
+        val media = FakeMedia(tmp.root)
+        val m = model(FakeConversationStore(), media); runCurrent()
+        m.pasteImage(BufferedImage(20, 10, BufferedImage.TYPE_INT_RGB)); runCurrent()
+        val f = m.pendingPhoto.value!!.file
+        media.originalResults += SendFileResult.TooLarge to null
+        m.setPhotoOriginal(true); m.sendPhoto(""); runCurrent()
+        assertTrue(f.exists()) // the sheet stays open with it
         m.close(); runCurrent()
         assertFalse(f.exists())
     }

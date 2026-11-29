@@ -24,7 +24,7 @@ class PhotoPicturesTest {
         assertEquals(2, opens.get()) // bounds + decode once; the second came from the cache
         assertFalse(p.corrupt(1))
         assertNull(p.photo(2, 400)); assertTrue(p.corrupt(2)) // undecodable
-        assertNull(p.photo(3, 400)); assertTrue(p.corrupt(3)) // nothing to decrypt
+        assertNull(p.photo(3, 400)); assertFalse(p.corrupt(3)) // not here (yet): nothing shown, not «повреждено»
     }
 
     @Test fun atMostTwoDecodesAtOnce() = runBlocking {

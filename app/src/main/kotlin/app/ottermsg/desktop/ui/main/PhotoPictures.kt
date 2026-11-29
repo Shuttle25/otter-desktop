@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
  * D156: the decoded pictures of photo bubbles and the viewer, the desktop's PhotoLoader. The photo is decoded from the
  * engine's decrypting stream ([open]): bounds first, a source over 100 MP refused, then a subsampled decode, so a
  * hostile sender's photo is never in memory whole. At most two decrypt+decode run at once; results are cached in a
- * small LRU. A photo that is here but yields nothing is [corrupt] («Фото повреждено»), as on the phone.
+ * small LRU. A photo whose stream opens but yields nothing is [corrupt] («Фото повреждено»), as on the phone.
  */
 class PhotoPictures(
     private val open: suspend (Long) -> InputStream?,
@@ -34,9 +34,11 @@ class PhotoPictures(
         cache[k]?.let { return it }
         return decoding.withPermit {
             cache[k] ?: withContext(io) {
-                val size = open(localId)?.use { PhotoDecoder.bounds(it) }
+                // not here (yet): nothing shown; only a stream that opened but decodes to nothing is «повреждено»
+                val size = (open(localId) ?: return@withContext null).use { PhotoDecoder.bounds(it) }
                 val sample = size?.let { (w, h) -> PhotoReaders.sampleFor(w, h, maxPx) }
-                val img = sample?.let { s -> open(localId)?.use { PhotoDecoder.read(it, s) } }?.toComposeImageBitmap()
+                val img = if (sample == null) null
+                    else (open(localId) ?: return@withContext null).use { PhotoDecoder.read(it, sample) }?.toComposeImageBitmap()
                 if (img == null) corrupt += localId else { corrupt -= localId; cache.put(k, img) }
                 img
             }

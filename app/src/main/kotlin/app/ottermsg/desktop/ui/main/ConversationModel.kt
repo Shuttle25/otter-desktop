@@ -337,7 +337,9 @@ class ConversationModel(
         unregisterQuit()
         val t = _text.value
         if (t != savedDraft && savedDraft != null) work.launch { saveDraft(t) }
-        dropTemp(_pendingPhoto.value) // a pasted image never outlives its chat
+        // a pasted image never outlives its chat, but one being sent is the send's to drop (it still reads the file)
+        closed = true
+        if (!photoInFlight) dropTemp(_pendingPhoto.value)
         scope.cancel()
     }
 
@@ -352,6 +354,9 @@ class ConversationModel(
     val stripChoice: StateFlow<String?> = _stripChoice
     private val _pendingFile = MutableStateFlow<Path?>(null)
     val pendingFile: StateFlow<Path?> = _pendingFile
+    /** close() ran / a photo send is running in [work]: whichever ends last drops a pasted image (both may; delete is idempotent). */
+    @Volatile private var closed = false
+    @Volatile private var photoInFlight = false
     private val _attachSending = MutableStateFlow(false)
     val attachSending: StateFlow<Boolean> = _attachSending
     private val _fileEvents = MutableSharedFlow<FileEvent>(extraBufferCapacity = 4)
@@ -390,8 +395,9 @@ class ConversationModel(
         val p = _pendingPhoto.value ?: return
         if (_attachSending.value) return
         _attachSending.value = true
+        photoInFlight = true
         val sealing = work.async {
-            runCatching {
+            try { runCatching {
                 withContext(io) {
                     if (original) media.sendOriginalPhoto(conversationId, p.file, caption, asIs)
                     else {
@@ -405,6 +411,10 @@ class ConversationModel(
                     }
                 }
             }.getOrElse { log.log(Level.WARNING, "photo not sent: ${it.javaClass.simpleName}"); SendFileResult.Unreadable to null }
+            } finally {
+                photoInFlight = false
+                if (closed) dropTemp(p) // the chat closed mid-send: nobody else will
+            }
         }
         scope.launch {
             try {
