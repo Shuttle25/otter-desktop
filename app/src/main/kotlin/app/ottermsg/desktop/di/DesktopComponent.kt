@@ -2,6 +2,7 @@ package app.ottermsg.desktop.di
 
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.account.SeedVault
+import app.ottermsg.core.data.avatar.AvatarRepository
 import app.ottermsg.core.data.backup.BackupManager
 import app.ottermsg.core.data.backup.Restorer
 import app.ottermsg.core.data.di.ApplicationScope
@@ -20,6 +21,7 @@ import app.ottermsg.core.data.media.SharedMediaSource
 import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.data.messaging.MessageRepository
 import app.ottermsg.core.data.network.NetworkStatus
+import app.ottermsg.core.data.pins.PinStore
 import app.ottermsg.core.data.news.NewsRepository
 import app.ottermsg.core.data.profile.ProfileRepository
 import app.ottermsg.core.data.push.ActiveConversation
@@ -46,6 +48,10 @@ interface DesktopComponent {
     /** Task 8: `synced` keeps the no-chats state from flashing before the first directory sync. */
     fun directorySync(): DirectorySync
     fun groups(): GroupStore
+    /** D161: pinned messages of the open conversation. */
+    fun pins(): PinStore
+    /** D162: stored profile photos (mine and contacts'). */
+    fun avatars(): AvatarRepository
     fun registrar(): Registrar
     fun restorer(): Restorer
     fun sharedMedia(): SharedMediaSource

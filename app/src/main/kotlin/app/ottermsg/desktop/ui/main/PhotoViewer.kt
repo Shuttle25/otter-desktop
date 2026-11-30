@@ -54,7 +54,7 @@ import app.ottermsg.desktop.ui.theme.Dimens
 import org.jetbrains.compose.resources.stringResource
 
 /** Places a popup at the window's top-left corner: with fillMaxSize it covers the whole window. */
-private object WindowCorner : PopupPositionProvider {
+internal object WindowCorner : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) = IntOffset.Zero
 }
 

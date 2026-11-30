@@ -1,6 +1,28 @@
 package app.ottermsg.desktop.ui.settings
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import app.ottermsg.core.data.media.PhotoEdit
+import app.ottermsg.desktop.platform.OrientedPhoto
+import app.ottermsg.desktop.platform.PhotoDecoder
+import app.ottermsg.desktop.ui.main.AvatarViewer
+import app.ottermsg.desktop.ui.main.LocalLocked
+import app.ottermsg.desktop.ui.main.PhotoEditor
+import app.ottermsg.desktop.ui.main.pickUnlessLocked
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -164,52 +186,114 @@ private fun CopyButton(text: String, label: String = stringResource(Res.string.s
     }
 }
 
+/**
+ * The profile page. D162: «Выбрать фото» (the system's file dialog, images only) opens the round 1:1 [PhotoEditor], whose
+ * «Готово» saves my photo; «Удалить фото» (only with a photo) asks first; a click on the big avatar opens the
+ * [AvatarViewer] when a photo is set. No «Сделать фото»: the desktop has no camera.
+ */
 @Composable
 private fun ProfilePage(model: SettingsModel, onBack: () -> Unit) {
     val me by model.me.collectAsState()
     val pending by model.profilePending.collectAsState()
     val error by model.nameError.collectAsState()
     val saved by model.nameSaved.collectAsState()
-    SettingsPageFrame(stringResource(Res.string.profile_title), onBack, "settings_profile_page") {
-        val m = me ?: return@SettingsPageFrame
-        var name by remember(m.userId.contentHashCode()) { mutableStateOf(m.displayName) }
-        Column(Modifier.fillMaxWidth().padding(top = Dimens.s24), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(m.displayName, m.userId, Dimens.avatarProfile)
-            Spacer(Modifier.height(Dimens.s12))
-            Text(m.displayName, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-            Text("@${m.username}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (pending) Text(stringResource(Res.string.profile_pending), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8))
-        }
-        PageBody {
-            OutlinedTextField(name, { name = it; model.clearNameError() }, singleLine = true,
-                label = { Text(stringResource(Res.string.profile_name)) },
-                isError = error != null,
-                supportingText = {
-                    Text(stringResource(when (error) {
-                        ProfileError.Empty -> Res.string.profile_name_empty
-                        ProfileError.TooLong -> Res.string.profile_name_too_long
-                        null -> if (saved) Res.string.profile_name_saved else Res.string.profile_name_hint
-                    }))
-                },
-                modifier = Modifier.fillMaxWidth().testTag("profile_name"))
-            PrimaryButton(stringResource(Res.string.profile_name_save), { model.saveName(name) },
-                enabled = name.trim() != m.displayName, modifier = Modifier.testTag("profile_save"))
-        }
-        SettingsRow(stringResource(Res.string.profile_username), subtitle = "@${m.username} · ${stringResource(Res.string.profile_username_fixed)}")
-        val code = accountCode(m.userId)
-        Row(Modifier.fillMaxWidth().padding(end = Dimens.s8), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8)) {
-                Text(stringResource(Res.string.profile_account_code), style = MaterialTheme.typography.titleMedium)
-                SelectionContainer { Text(code, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Text(stringResource(Res.string.profile_account_code_hint), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            CopyButton(code.replace(" ", ""), tag = "copy_account_code")
+    val photo by model.photo.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    val savedText = stringResource(Res.string.profile_photo_saved)
+    val failedText = stringResource(Res.string.profile_photo_failed)
+    LaunchedEffect(model) { model.photoResults.collect { snackbar.showSnackbar(if (it == PhotoResult.Saved) savedText else failedText) } }
+    var editing by remember { mutableStateOf<EditingPhoto?>(null) }
+    var confirmRemove by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val locked = LocalLocked.current
+    val chooseTitle = stringResource(Res.string.profile_photo_choose)
+    fun choose() {
+        val file = pickUnlessLocked({ model.choosePhoto(chooseTitle) }, locked) ?: return
+        scope.launch {
+            val decoded = withContext(Dispatchers.IO) { PhotoDecoder.decodeOriented(file) }
+            if (decoded == null) model.photoUnreadable() else editing = EditingPhoto(file, decoded, decoded.image.toComposeImageBitmap())
         }
     }
+    Box(Modifier.fillMaxSize()) {
+        SettingsPageFrame(stringResource(Res.string.profile_title), onBack, "settings_profile_page") {
+            val m = me ?: return@SettingsPageFrame
+            var name by remember(m.userId.contentHashCode()) { mutableStateOf(m.displayName) }
+            Column(Modifier.fillMaxWidth().padding(top = Dimens.s24), horizontalAlignment = Alignment.CenterHorizontally) {
+                val cd = stringResource(Res.string.profile_photo_cd)
+                Box(Modifier.clip(CircleShape).testTag("profile_avatar")
+                    .let { if (photo != null) it.clickable(onClickLabel = cd) { viewing = true } else it }) {
+                    Avatar(m.displayName, m.userId, Dimens.avatarProfile)
+                }
+                Row(Modifier.padding(top = Dimens.s8), horizontalArrangement = Arrangement.spacedBy(Dimens.s8)) {
+                    TextButton(onClick = ::choose, modifier = Modifier.heightIn(min = Dimens.minTouch).testTag("profile_photo_choose")) {
+                        Text(chooseTitle)
+                    }
+                    if (photo != null) TextButton(onClick = { confirmRemove = true },
+                        modifier = Modifier.heightIn(min = Dimens.minTouch).testTag("profile_photo_remove")) {
+                        Text(stringResource(Res.string.profile_photo_remove), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                Spacer(Modifier.height(Dimens.s4))
+                Text(m.displayName, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                Text("@${m.username}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (pending) Text(stringResource(Res.string.profile_pending), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8))
+            }
+            PageBody {
+                OutlinedTextField(name, { name = it; model.clearNameError() }, singleLine = true,
+                    label = { Text(stringResource(Res.string.profile_name)) },
+                    isError = error != null,
+                    supportingText = {
+                        Text(stringResource(when (error) {
+                            ProfileError.Empty -> Res.string.profile_name_empty
+                            ProfileError.TooLong -> Res.string.profile_name_too_long
+                            null -> if (saved) Res.string.profile_name_saved else Res.string.profile_name_hint
+                        }))
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("profile_name"))
+                PrimaryButton(stringResource(Res.string.profile_name_save), { model.saveName(name) },
+                    enabled = name.trim() != m.displayName, modifier = Modifier.testTag("profile_save"))
+            }
+            SettingsRow(stringResource(Res.string.profile_username), subtitle = "@${m.username} · ${stringResource(Res.string.profile_username_fixed)}")
+            val code = accountCode(m.userId)
+            Row(Modifier.fillMaxWidth().padding(end = Dimens.s8), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(horizontal = Dimens.screenGutter, vertical = Dimens.s8)) {
+                    Text(stringResource(Res.string.profile_account_code), style = MaterialTheme.typography.titleMedium)
+                    SelectionContainer { Text(code, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Text(stringResource(Res.string.profile_account_code_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                CopyButton(code.replace(" ", ""), tag = "copy_account_code")
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = Dimens.s24))
+    }
+    editing?.let { e ->
+        PhotoEditor(e.bitmap, e.photo.fullWidth, e.photo.fullHeight, PhotoEdit(), fixedRatio = 1f, round = true,
+            onCancel = { editing = null }, onDone = { edit -> editing = null; model.savePhoto(e.file, edit) })
+    }
+    if (confirmRemove) AlertDialog(
+        onDismissRequest = { confirmRemove = false },
+        containerColor = MaterialTheme.colorScheme.surface,
+        text = { Text(stringResource(Res.string.profile_photo_remove_q)) },
+        confirmButton = {
+            TextButton(onClick = { confirmRemove = false; model.removePhoto() }, modifier = Modifier.testTag("profile_photo_remove_ok")) {
+                Text(stringResource(Res.string.profile_photo_remove))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmRemove = false }, modifier = Modifier.testTag("profile_photo_remove_cancel")) {
+                Text(stringResource(Res.string.conv_cancel))
+            }
+        },
+    )
+    if (viewing) AvatarViewer(load = { model.photo.value }, onClose = { viewing = false })
 }
+
+/** D162: the chosen photo open in the round editor: the file, its oriented decode and the same picture for Compose. */
+private class EditingPhoto(val file: File, val photo: OrientedPhoto, val bitmap: ImageBitmap)
 
 @Composable
 private fun InvitePage(model: SettingsModel, onBack: () -> Unit) {
@@ -229,7 +313,12 @@ private fun InvitePage(model: SettingsModel, onBack: () -> Unit) {
                     }
                     Text(stringResource(Res.string.invite_validity), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    CopyButton(i.link, stringResource(Res.string.invite_copy), tag = "invite_copy")
+                    // a full-width button like the other pages' main action (a TextButton sat indented off the text column)
+                    val clipboard = LocalClipboardManager.current
+                    var copied by remember { mutableStateOf(false) }
+                    LaunchedEffect(copied) { if (copied) { delay(2_000); copied = false } }
+                    PrimaryButton(stringResource(if (copied) Res.string.settings_copied else Res.string.invite_copy),
+                        { clipboard.setText(AnnotatedString(i.link)); copied = true }, modifier = Modifier.testTag("invite_copy"))
                 }
                 is InviteUi.Failed -> {
                     Text(stringResource(if (i.noRights) Res.string.invite_no_rights else Res.string.invite_error),

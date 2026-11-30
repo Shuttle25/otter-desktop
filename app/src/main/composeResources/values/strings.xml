@@ -237,6 +237,19 @@
     <string name="photo_corrupt">Photo is damaged</string>
     <string name="photo_label">Photo</string>
     <string name="photo_loading">Photo is loading</string>
+    <string name="photo_edit">Edit</string>
+    <string name="photo_edit_cd">Edit photo</string>
+    <string name="photo_edited">Edited</string>
+    <string name="photo_edit_cancel">Cancel</string>
+    <string name="photo_edit_reset">Reset</string>
+    <string name="photo_edit_done">Done</string>
+    <string name="photo_edit_rotate">Rotate</string>
+    <string name="photo_edit_flip">Mirror</string>
+    <string name="photo_edit_ratio">Aspect ratio</string>
+    <string name="photo_ratio_free">Free</string>
+    <string name="photo_ratio_original">Original</string>
+    <string name="photo_edit_failed">Couldn’t edit the photo</string>
+    <string name="photo_edit_photo">Photo</string>
     <string name="viewer_close">Close</string>
     <string name="save_downloads">Save to Downloads</string>
     <string name="saved_downloads">Saved to Downloads: %1$s</string>
@@ -477,4 +490,36 @@
     <string name="menu_cut">Cut</string>
     <string name="menu_paste">Paste</string>
     <string name="menu_select_all">Select All</string>
+    <!-- D161: pinned messages (the phone's feature/conversation strings) -->
+    <string name="pin_action">Pin</string>
+    <string name="unpin_action">Unpin</string>
+    <string name="pin_title">Pin message?</string>
+    <string name="pin_for_both">For both of us</string>
+    <string name="pin_for_all">For everyone</string>
+    <string name="pin_only_me">Only for me</string>
+    <string name="unpin_title">Unpin message?</string>
+    <string name="unpin_for_all">Unpin for everyone</string>
+    <string name="pin_strip_one">Pinned message</string>
+    <string name="pin_strip_n">Pinned · %1$d of %2$d</string>
+    <string name="pin_strip_cd_n">Pinned message %1$d of %2$d</string>
+    <string name="pin_strip_cd">%1$s: %2$s. Tap to go to it</string>
+    <string name="pin_list_open">All pinned</string>
+    <string name="pin_line_pinned">%1$s pinned “%2$s”</string>
+    <string name="pin_line_unpinned">%1$s unpinned “%2$s”</string>
+    <string name="pin_line_you_pinned">You pinned “%1$s”</string>
+    <string name="pin_line_you_unpinned">You unpinned “%1$s”</string>
+    <string name="pin_snippet_photo">📷 Photo</string>
+    <string name="pin_snippet_location">📍 Location</string>
+    <string name="pin_snippet_gone">a message</string>
+    <string name="pins_title">Pinned messages</string>
+    <string name="pins_empty">No pinned messages</string>
+    <string name="pins_you">You</string>
+    <!-- D162: my profile photo and the photo viewer -->
+    <string name="profile_photo_choose">Choose photo</string>
+    <string name="profile_photo_remove">Remove photo</string>
+    <string name="profile_photo_remove_q">Remove profile photo?</string>
+    <string name="profile_photo_saved">Photo updated</string>
+    <string name="profile_photo_failed">Couldn’t save the photo</string>
+    <string name="profile_photo_cd">Profile photo</string>
+    <string name="avatar_viewer_close">Close</string>
 </resources>

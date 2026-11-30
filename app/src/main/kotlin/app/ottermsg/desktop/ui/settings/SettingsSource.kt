@@ -6,18 +6,22 @@ import app.ottermsg.core.data.account.ProfileError
 import app.ottermsg.core.data.backup.BackupManager
 import app.ottermsg.core.data.backup.BackupState
 import app.ottermsg.core.data.invite.CreatedInvite
+import app.ottermsg.core.data.media.PhotoPrep
 import app.ottermsg.core.data.network.NodeRow
 import app.ottermsg.core.data.security.AppLock
 import app.ottermsg.core.data.settings.Settings
 import app.ottermsg.core.network.ConnectionState
 import app.ottermsg.desktop.BuildInfo
 import app.ottermsg.desktop.di.DesktopComponent
+import app.ottermsg.desktop.platform.DesktopPhotoPrep
 import app.ottermsg.desktop.prefs.DesktopPrefs
 import app.ottermsg.desktop.tray.Autostart
 import app.ottermsg.desktop.ui.main.EngineMedia
+import app.ottermsg.desktop.ui.main.chooseFile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import java.io.File
 
 /** Who is signed in, as Settings shows it. */
 data class Me(val displayName: String, val username: String, val userId: ByteArray) {
@@ -57,6 +61,12 @@ interface SettingsSource {
     suspend fun networkCode(): String
     /** The manifest's nodes with this computer's connection history («Состояние сети»). */
     suspend fun nodes(): List<NodeRow>
+    /** D162: my profile photo (JPEG), or null. */
+    val photo: Flow<ByteArray?>
+    /** D162: stores my photo (it must pass AvatarRules.valid) and sends it to everyone; false if refused. */
+    suspend fun setPhoto(jpeg: ByteArray): Boolean
+    /** D162: removes my photo (initials for everyone after delivery). */
+    suspend fun removePhoto()
 }
 
 /** What the backup page reads and does (the phone's BackupControl). */
@@ -78,6 +88,10 @@ class SettingsDeps(
     val version: String = BuildInfo.VERSION,
     /** D155: «Запускать при входе в систему». */
     val autostart: Autostart = Autostart.NONE,
+    /** D162: renders my edited photo. */
+    val prep: PhotoPrep = DesktopPhotoPrep(),
+    /** D162: «Выбрать фото»: the system's file dialog (images only) with this title; null when cancelled. */
+    val choosePhoto: (title: String) -> File? = { chooseFile(it, images = true) },
 )
 
 /** [SettingsSource] over the engine graph. */
@@ -103,6 +117,9 @@ class EngineSettingsSource(private val c: DesktopComponent, private val media: E
     override suspend fun createInvite(): CreatedInvite = c.invites().create()
     override suspend fun networkCode(): String = runCatching { NetworkCode.of(s.networkPub()) }.getOrDefault("")
     override suspend fun nodes(): List<NodeRow> = c.networkStatus().nodes()
+    override val photo: Flow<ByteArray?> get() = c.avatars().observeMine()
+    override suspend fun setPhoto(jpeg: ByteArray): Boolean = c.avatars().setMine(jpeg)
+    override suspend fun removePhoto() = c.avatars().removeMine()
 }
 
 /** [BackupControl] over the engine's BackupManager. */

@@ -19,6 +19,8 @@ import app.ottermsg.core.data.di.CacheDir
 import app.ottermsg.core.data.directory.PersonFinder
 import app.ottermsg.core.data.directory.RealPersonFinder
 import app.ottermsg.core.data.group.GroupRepository
+import app.ottermsg.core.data.pins.PinRepository
+import app.ottermsg.core.data.pins.PinStore
 import app.ottermsg.core.data.group.GroupStore
 import app.ottermsg.core.data.invite.OnlineApi
 import app.ottermsg.core.data.location.PositionSource
@@ -151,6 +153,8 @@ class DesktopModule(
     @Provides fun pickedFileSender(r: MessageRepository): PickedFileSender = r
     @Provides fun personFinder(f: RealPersonFinder): PersonFinder = f
     @Provides fun groupStore(r: GroupRepository): GroupStore = r
+    /** D161: pinned messages (the repository is already in the graph for the receivers). */
+    @Provides fun pinStore(r: PinRepository): PinStore = r
     @Provides fun networkInfo(): NetworkInfo = DesktopNetworkInfo
     @Provides fun appDirs(): AppDirs = dirs
     @Provides fun desktopDirs(): DesktopDirs = dirs

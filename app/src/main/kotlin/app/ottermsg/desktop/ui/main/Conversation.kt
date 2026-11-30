@@ -96,13 +96,15 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * The middle pane: header (avatar, title, members, bell, info panel toggle; back arrow in a narrow window), the
- * messages and the composer (Enter sends, Shift+Enter adds a line) or the notice that replaces it.
+ * messages and the composer (Enter sends, Shift+Enter adds a line) or the notice that replaces it. The pin strip (D161)
+ * sits under the header; its list button calls [onOpenPins].
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun Conversation(
     model: ConversationModel, onBack: (() -> Unit)?, panelOpen: Boolean, onTogglePanel: () -> Unit,
     composerFocus: FocusRequester = remember { FocusRequester() },
+    onOpenPins: () -> Unit = {},
 ) {
     val ui by model.ui.collectAsState()
     val sending by model.sending.collectAsState()
@@ -111,18 +113,28 @@ fun Conversation(
     var viewer by remember(model) { mutableStateOf<Long?>(null) }
     var risky by remember(model) { mutableStateOf<MessageUi?>(null) }
     var dropping by remember { mutableStateOf(false) }
+    var pinAsk by remember(model) { mutableStateOf<Long?>(null) }
+    var unpinAsk by remember(model) { mutableStateOf<Long?>(null) }
+    val pinIndex by model.pinIndex.collectAsState()
     val images = remember(model) {
         object : PhotoImages {
             override suspend fun photo(localId: Long, maxPx: Int) = model.photo(localId, maxPx)
             override fun corrupt(localId: Long) = model.photoCorrupt(localId)
             override suspend fun thumb(localId: Long, bytes: ByteArray?) = model.thumb(localId, bytes)
+            override suspend fun original(localId: Long, maxPx: Int) = model.original(localId, maxPx)
         }
     }
     val actions = remember(model) {
         BubbleActions(onCopy = { clipboard.setText(AnnotatedString(it)) }, onRetry = model::retry, onDelete = { confirmDelete = it },
             images = images, onDownloadPhoto = model::downloadPhoto, onOpenPhoto = { viewer = it }, onSavePhoto = model::savePhoto,
             onDownloadFile = model::downloadFile, onCancelFile = model::cancelFile, onSaveFile = model::saveFile,
-            onOpenFile = { m -> if (!m.outgoing && RiskyTypes.risky(m.file?.name ?: m.fileName.orEmpty())) risky = m else model.openFile(m.localId) })
+            onOpenFile = { m -> if (!m.outgoing && RiskyTypes.risky(m.file?.name ?: m.fileName.orEmpty())) risky = m else model.openFile(m.localId) },
+            // D161: shared pins ask first; the news chat and a group I left pin only here
+            onPin = { id -> if (model.ui.value.canSharePins) pinAsk = id else model.pin(id, shared = false) },
+            onUnpin = { id ->
+                val u = model.ui.value
+                if (unpinAsks(u.pins, u.canSharePins, id)) unpinAsk = id else model.unpin(id, everyone = false)
+            })
     }
     val canAttach = ui.loaded && ui.canWrite
     val dropTarget = remember(model) {
@@ -147,6 +159,10 @@ fun Conversation(
         }, target = dropTarget) else Modifier)) {
         ConversationHeader(ui, onBack, panelOpen, onTogglePanel, model::toggleMute)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        if (ui.pins.isNotEmpty()) {
+            PinStrip(ui.pins, pinIndex, onTap = model::onPinStripTap, onOpenList = onOpenPins)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             Messages(ui, model, actions)
             if (dropping) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).testTag("drop_hint"),
@@ -180,6 +196,13 @@ fun Conversation(
         RiskyFileDialog(m.authorName, onOpen = { risky = null; model.openFile(m.localId) }, onCancel = { risky = null })
     }
     LaunchedEffect(model, ui.loaded && ui.canWrite) { if (ui.loaded && ui.canWrite) runCatching { composerFocus.requestFocus() } }
+    pinAsk?.let { id ->
+        PinChoiceDialog(if (ui.isGroup) null else ui.title, ui.isGroup,
+            onChoice = { shared -> pinAsk = null; model.pin(id, shared) }, onDismiss = { pinAsk = null })
+    }
+    unpinAsk?.let { id ->
+        UnpinChoiceDialog(onChoice = { everyone -> unpinAsk = null; model.unpin(id, everyone) }, onDismiss = { unpinAsk = null })
+    }
     confirmDelete?.let { id ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
@@ -196,11 +219,13 @@ private fun AttachDialogs(model: ConversationModel) {
     val photo by model.pendingPhoto.collectAsState()
     val file by model.pendingFile.collectAsState()
     val original by model.photoOriginal.collectAsState()
+    val edit by model.photoEdit.collectAsState()
     val strip by model.stripChoice.collectAsState()
     val busy by model.attachSending.collectAsState()
     when {
         strip != null -> StripChoiceDialog(model::compressInstead, model::sendAsIs, model::dismissStripChoice)
-        photo != null -> PhotoSheet(photo!!, model.text.value, original, busy, model::setPhotoOriginal, model::sendPhoto, model::cancelPhoto)
+        photo != null -> PhotoSheet(photo!!, model.text.value, original, busy, model::setPhotoOriginal, model::sendPhoto, model::cancelPhoto,
+            edit = edit, onEdit = model::setPhotoEdit)
         file != null -> FileSheet(file!!, model.text.value, busy, model::sendFile, model::closeFileSheet)
     }
 }
@@ -211,6 +236,7 @@ suspend fun fileEventText(e: FileEvent): String = when (e) {
     FileEvent.Unreadable -> getString(Res.string.file_unreadable)
     FileEvent.NotMember -> getString(Res.string.file_not_member)
     FileEvent.PhotoUnreadable -> getString(Res.string.photo_unreadable)
+    FileEvent.EditFailed -> getString(Res.string.photo_edit_failed)
     FileEvent.NoApp -> getString(Res.string.file_no_app)
     is FileEvent.Saved -> getString(Res.string.saved_downloads, e.name)
     FileEvent.SaveFailed -> getString(Res.string.save_failed)
@@ -267,6 +293,7 @@ private fun Messages(ui: ConversationUi, model: ConversationModel, actions: Bubb
     // «Показать в чате»: once the message is in the list, scroll it into the middle of the view
     val jump by model.jumpTo.collectAsState()
     val highlight by model.highlight.collectAsState()
+    val pinned = remember(ui.pins) { ui.pins.mapTo(HashSet()) { it.localId } }
     LaunchedEffect(jump, reversed) {
         val id = jump ?: return@LaunchedEffect
         val index = reversed.indexOfFirst { it is ConversationItem.Bubble && it.message.localId == id }
@@ -295,7 +322,10 @@ private fun Messages(ui: ConversationUi, model: ConversationModel, actions: Bubb
                         m.resetName != null -> SystemLine(stringResource(Res.string.conv_system_reset, m.resetName))
                         m.keyChangedName != null -> SystemLine(stringResource(Res.string.conv_system_key_changed, m.keyChangedName))
                         m.event != null -> SystemLine(groupEventText(m.event, ui.me, ui::nameOf))
-                        else -> HighlightBox(m.localId == highlight, m.localId) { MessageBubble(m, item.firstInGroup, actions) }
+                        m.pinLine != null -> SystemLine(pinLineText(m.pinLine))
+                        else -> HighlightBox(m.localId == highlight, m.localId) {
+                            MessageBubble(m, item.firstInGroup, actions, pinned = m.localId in pinned)
+                        }
                     }
                 }
             }

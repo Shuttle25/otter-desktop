@@ -4,6 +4,7 @@ import app.ottermsg.core.data.media.DownloadResult
 import app.ottermsg.core.data.media.FileKind
 import app.ottermsg.core.data.media.FileState
 import app.ottermsg.core.data.media.FileUi
+import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.core.data.media.PickedFile
 import app.ottermsg.core.data.media.SendFileResult
 import app.ottermsg.core.database.entity.AttachmentEntity
@@ -38,6 +39,8 @@ class FakeMedia(private val tmp: File) : ConversationMedia {
     val originalResults = ArrayDeque<Pair<SendFileResult, Long?>>()
     val files = mutableListOf<Pair<String, String>>()
     val originals = mutableListOf<Triple<File, String, Boolean>>()
+    /** D159: the edit each sendOriginalPhoto got. */
+    val originalEdits = mutableListOf<PhotoEdit?>()
     var download = DownloadResult.Ok
     var opens = true
     var saved: File? = null
@@ -51,9 +54,9 @@ class FakeMedia(private val tmp: File) : ConversationMedia {
     }
     /** When set, sends wait for it (a send still running). */
     var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
-    override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> {
+    override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean, edit: PhotoEdit?): Pair<SendFileResult, Long?> {
         gate?.await()
-        originals += Triple(file, caption, asIs); return originalResults.removeFirstOrNull() ?: (SendFileResult.Ok to 201L)
+        originals += Triple(file, caption, asIs); originalEdits += edit; return originalResults.removeFirstOrNull() ?: (SendFileResult.Ok to 201L)
     }
     override suspend fun downloadFile(localId: Long) = download
     override suspend fun openFile(localId: Long) = opens

@@ -6,6 +6,7 @@ import app.ottermsg.core.data.media.FileTransfers
 import app.ottermsg.core.data.media.FileUi
 import app.ottermsg.core.data.media.MediaFiles
 import app.ottermsg.core.data.media.PhotoTransfers
+import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.core.data.media.PickedFile
 import app.ottermsg.core.data.media.PickedFileSender
 import app.ottermsg.core.data.media.SendFileResult
@@ -15,6 +16,7 @@ import app.ottermsg.desktop.files.Downloads
 import app.ottermsg.desktop.files.OpenFiles
 import app.ottermsg.desktop.files.OpenFolder
 import app.ottermsg.desktop.files.PlainFile
+import app.ottermsg.desktop.files.ReaderStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -27,7 +29,7 @@ class EngineMedia(
     private val mediaFiles: MediaFiles, val openFolder: OpenFolder, private val downloads: Downloads,
 ) : ConversationMedia {
     /** Decoded pictures (memory only; Task 11 may clear them on lock). */
-    val pictures = PhotoPictures(photosEngine::openPhoto)
+    val pictures = PhotoPictures(photosEngine::openPhoto, openFile = { id -> transfers.openForSave(id)?.second?.let(::ReaderStream) })
 
     override fun clearDecoded() = pictures.clear()
     override fun photos(conversationId: Long): Flow<Map<Long, AttachmentEntity>> = photosEngine.observe(conversationId)
@@ -39,6 +41,7 @@ class EngineMedia(
     override suspend fun photo(localId: Long, maxPx: Int): ImageBitmap? = pictures.photo(localId, maxPx)
     override fun corrupt(localId: Long): Boolean = pictures.corrupt(localId)
     override suspend fun thumb(localId: Long, bytes: ByteArray?): ImageBitmap? = pictures.thumb(localId, bytes)
+    override suspend fun original(localId: Long, maxPx: Int): ImageBitmap? = pictures.original(localId, maxPx)
 
     override suspend fun openFile(localId: Long): Boolean = openFolder.open(localId)
     override suspend fun saveFile(localId: Long): File? = downloads.saveToDownloads(localId)
@@ -49,8 +52,8 @@ class EngineMedia(
 
     override suspend fun sendFile(conversationId: Long, file: PickedFile, caption: String): Pair<SendFileResult, Long?> =
         sender.sendFile(conversationId, file, caption)
-    override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> =
-        sender.sendOriginalPhoto(conversationId, file, caption, asIs)
+    override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean, edit: PhotoEdit?): Pair<SendFileResult, Long?> =
+        sender.sendOriginalPhoto(conversationId, file, caption, asIs, edit)
 
     override fun newTempFile(suffix: String): File = File(mediaFiles.tempDir("pick"), UUID.randomUUID().toString() + suffix)
 

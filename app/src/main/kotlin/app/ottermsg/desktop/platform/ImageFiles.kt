@@ -23,6 +23,12 @@ internal object ImageFiles {
             .firstNotNullOfOrNull { d -> d.getInteger(ExifIFD0Directory.TAG_ORIENTATION) }
     }.getOrNull()?.takeIf { it in 1..8 }
 
+    /** The EXIF orientation in a stream's header (a decrypted original), or null. */
+    fun orientation(s: java.io.InputStream): Int? = runCatching {
+        ImageMetadataReader.readMetadata(s).getDirectoriesOfType(ExifIFD0Directory::class.java)
+            .firstNotNullOfOrNull { d -> d.getInteger(ExifIFD0Directory.TAG_ORIENTATION) }
+    }.getOrNull()?.takeIf { it in 1..8 }
+
     /** Clockwise rotation for an EXIF orientation, as androidx ExifInterface.rotationDegrees (flips are ignored). */
     fun rotationDegrees(orientation: Int?): Int = when (orientation) {
         6, 7 -> 90

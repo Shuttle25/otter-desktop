@@ -72,10 +72,12 @@ class FakeConversationStore(
         return nextId++
     }
     val photos = mutableListOf<Pair<java.io.File, String>>()
+    /** D159: the edit each sendPhoto got. */
+    val photoEdits = mutableListOf<app.ottermsg.core.data.media.PhotoEdit?>()
     var photoId: Long? = 300
     val live = MutableStateFlow<List<app.ottermsg.core.database.entity.LiveLocationEntity>>(emptyList())
-    override suspend fun sendPhoto(conversationId: Long, source: java.io.File, caption: String): Long? {
-        photos += source to caption
+    override suspend fun sendPhoto(conversationId: Long, source: java.io.File, caption: String, edit: app.ottermsg.core.data.media.PhotoEdit?): Long? {
+        photos += source to caption; photoEdits += edit
         return photoId?.also { source.delete() } // as the engine: a queued photo's source is deleted
     }
     override fun observeLiveLocations(conversationId: Long): Flow<List<app.ottermsg.core.database.entity.LiveLocationEntity>> = live

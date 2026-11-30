@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -63,6 +64,12 @@ import org.jetbrains.compose.resources.stringResource
 
 private val FILE_TILE = 44.dp
 private val FILE_MIN_WIDTH = 240.dp
+private val THUMB_BLUR = 8.dp
+
+/** The sender's 64 px thumbnail stretched over a tile is blocky: blurred, it reads as a preview of what is coming. */
+fun Modifier.thumbSoftened(thumb: Boolean): Modifier = if (thumb) blur(THUMB_BLUR) else this
+/** Long edge of an original photo decoded for its bubble (the bubble is ≤ 400 dp; 2× for HiDPI). */
+const val ORIGINAL_PX = 800
 
 /** What the round button (and a click on the bubble) does for a file in its state. */
 enum class FileAction { Download, Cancel, Retry, Open, None }
@@ -135,10 +142,16 @@ class FileButtons(val onDownload: () -> Unit = {}, val onCancel: () -> Unit = {}
  */
 @Composable
 fun FileContent(localId: Long, f: FileUi?, maxW: Dp, onContainer: Color, metaColor: Color, images: PhotoImages, buttons: FileButtons) {
+    val original = f?.original == true
+    val here = original && f?.state == FileState.READY
     val bytes = f?.takeIf { it.original }?.thumb
-    val thumb by produceState<ImageBitmap?>(null, bytes?.contentHashCode()) { value = images.thumb(localId, bytes) }
+    // the photo itself once it is here (the thumbnail is only 64 px); the thumbnail, softened, until then
+    val picture by produceState<Pair<ImageBitmap, Boolean>?>(null, localId, here, bytes?.contentHashCode()) {
+        val full = if (here) images.original(localId, ORIGINAL_PX) else null
+        value = full?.let { it to true } ?: images.thumb(localId, bytes)?.let { it to false }
+    }
     Column(Modifier.testTag("file_$localId")) {
-        thumb?.let { OriginalThumb(it, min(maxW, PhotoMaxWidth) - 8.dp) }
+        picture?.let { (img, sharp) -> OriginalThumb(img, sharp, min(maxW, PhotoMaxWidth) - 8.dp) }
         Row(Modifier.widthIn(min = min(FILE_MIN_WIDTH, maxW)).padding(start = Dimens.s12, end = Dimens.s12, top = Dimens.s8),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s12), verticalAlignment = Alignment.CenterVertically) {
             FileTile(localId, f, buttons)
@@ -164,13 +177,17 @@ fun FileContent(localId: Long, f: FileUi?, maxW: Dp, onContainer: Color, metaCol
     }
 }
 
-/** An original-quality photo sent as a file shows its small thumbnail with «без сжатия» (aspect 1:2 … 4:3 shown). */
+/**
+ * An original-quality photo sent as a file, with «без сжатия» (aspect 1:2 … 4:3 shown): the photo itself when [sharp],
+ * else the sender's 64 px thumbnail, blurred so it reads as a preview rather than a broken picture.
+ */
 @Composable
-private fun OriginalThumb(image: ImageBitmap, width: Dp) {
+private fun OriginalThumb(image: ImageBitmap, sharp: Boolean, width: Dp) {
     val ratio = if (image.width > 0 && image.height > 0) (image.height.toFloat() / image.width).coerceIn(0.5f, 1.33f) else 0.75f
     Box(Modifier.padding(4.dp).width(width).height(min(width * ratio, PhotoMaxHeight)).clip(RoundedCornerShape(PhotoRadius))
-        .background(MaterialTheme.colorScheme.surfaceVariant)) {
-        Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        .background(MaterialTheme.colorScheme.surfaceVariant).testTag(if (sharp) "original_photo" else "original_thumb")) {
+        Image(image, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().thumbSoftened(!sharp))
         Text(stringResource(Res.string.file_original), style = MaterialTheme.typography.labelMedium, color = Color.White,
             modifier = Modifier.align(Alignment.BottomStart).padding(Dimens.s8)
                 .background(Color.Black.copy(alpha = PHOTO_SCRIM_ALPHA), RoundedCornerShape(Dimens.s8))

@@ -42,6 +42,26 @@ class PlainFile(val name: String, private val write: (OutputStream) -> Unit, pri
     }
 }
 
+/** A decrypting [MultiPartReader] read front to back as a stream (closing it closes the reader). */
+class ReaderStream(private val reader: MultiPartReader) : java.io.InputStream() {
+    private var pos = 0L
+    override fun read(): Int {
+        val one = ByteArray(1)
+        return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff
+    }
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (len == 0) return 0
+        val buf = if (off == 0) b else ByteArray(len)
+        val n = reader.read(pos, buf, len)
+        if (n <= 0) return -1
+        if (off != 0) System.arraycopy(buf, 0, b, off, n)
+        pos += n
+        return n
+    }
+    override fun available(): Int = (reader.size - pos).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+    override fun close() = reader.close()
+}
+
 /** Opens file [localId]'s plaintext, or null. */
 typealias PlainSource = suspend (Long) -> PlainFile?
 

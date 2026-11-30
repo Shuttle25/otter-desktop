@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -69,9 +70,11 @@ import androidx.compose.ui.window.Dialog
 import app.ottermsg.core.data.directory.PersonFinder
 import app.ottermsg.core.data.media.SharedMediaSource
 import app.ottermsg.desktop.ui.panel.PanelModel
+import app.ottermsg.desktop.ui.panel.PanelPage
 import app.ottermsg.desktop.ui.panel.RightPanel
 import app.ottermsg.core.data.group.GroupStore
 import app.ottermsg.core.data.messaging.ConversationStore
+import app.ottermsg.core.data.pins.PinStore
 import app.ottermsg.core.data.push.ActiveConversation
 import app.ottermsg.core.data.push.AppVisibility
 import app.ottermsg.core.database.model.ConversationSummary
@@ -107,6 +110,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -121,6 +125,8 @@ class MainDeps(
     val shared: SharedMediaSource = SharedMediaSource.NONE,
     /** Task 11: Settings (the ⚙ button shows only with them). */
     val settings: SettingsDeps? = null,
+    /** D161: pinned messages. */
+    val pins: PinStore = PinStore.NONE,
 )
 
 /** [ChatSource] over the engine graph. */
@@ -136,7 +142,7 @@ class EngineChatSource(private val c: DesktopComponent) : ChatSource {
 fun mainDeps(c: DesktopComponent, prefs: DesktopPrefs): MainDeps {
     val media = EngineMedia.of(c)
     return MainDeps(EngineChatSource(c), c.conversations(), c.personFinder(), c.groups(), c.activeConversation(), c.appVisibility(),
-        media = media, shared = c.sharedMedia(), settings = settingsDeps(c, media, prefs))
+        media = media, shared = c.sharedMedia(), settings = settingsDeps(c, media, prefs), pins = c.pins())
 }
 
 const val CONNECTING_GRACE_MS = 2_000L
@@ -187,8 +193,16 @@ fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit, p
     val focusedNow by rememberUpdatedState(focused)
     // D155: hidden in the tray = away (the lock's timeout runs), at once and without a frame
     if (shell != null) LaunchedEffect(lock, shell) { shell.shown.collect { lock.setVisible(it && focusedNow) } }
-    LockGate(lock, focused, onQuit) { onLock ->
-        MainContent(deps, work.scope, onQuit, focused = focused, work = work, onLock = onLock, opener = shell?.opener, shown = shell?.shown)
+    // D162: profile photos for every person avatar, decoded off the UI thread and applied on it
+    val photos = remember(component) {
+        DesktopAvatarPhotos(component.avatars().observePhotos(), component.appScope(), Dispatchers.Default, Dispatchers.Main,
+            load = { id -> withContext(Dispatchers.IO) { component.avatars().jpeg(id) } })
+    }
+    DisposableEffect(photos) { onDispose { photos.close() } }
+    CompositionLocalProvider(LocalAvatarPhotos provides photos) {
+        LockGate(lock, focused, onQuit) { onLock ->
+            MainContent(deps, work.scope, onQuit, focused = focused, work = work, onLock = onLock, opener = shell?.opener, shown = shell?.shown)
+        }
     }
 }
 
@@ -299,16 +313,21 @@ fun MainContent(
     // created with the selection (no «Выберите чат» frame in between); its coroutines start in the effect, not during
     // composition, and stop when the selection changes
     val conv = remember(selected, deps) {
-        selected?.let { ConversationModel(it, deps.store, scope, deps.active, deps.io, media = deps.media, work = work, autoStart = false) }
+        selected?.let { ConversationModel(it, deps.store, scope, deps.active, deps.io, media = deps.media, work = work, autoStart = false,
+            pins = deps.pins) }
     }
     DisposableEffect(conv) {
         conv?.start()
         onDispose { conv?.close() }
     }
     var panelModel by remember { mutableStateOf<PanelModel?>(null) }
+    /** The page the next panel opens on (the pin strip's list button: «Закреплённые сообщения»). */
+    var panelStart by remember { mutableStateOf<PanelPage>(PanelPage.Info) }
     DisposableEffect(conv, panelOpen) {
         val c = conv
-        val m = if (panelOpen && c != null) PanelModel(c.conversationId, deps.store, deps.groups, deps.shared, deps.media, scope, deps.io, work) else null
+        val m = if (panelOpen && c != null) PanelModel(c.conversationId, deps.store, deps.groups, deps.shared, deps.media, scope, deps.io, work,
+            start = panelStart) else null
+        panelStart = PanelPage.Info
         panelModel = m
         onDispose { m?.close(); if (panelModel === m) panelModel = null }
     }
@@ -336,6 +355,11 @@ fun MainContent(
     val lock by rememberUpdatedState(onLock)
 
     fun open(id: Long) { left = LeftPane.Chats; selected = id; settingsOpen = false }
+    /** D161: the strip's «Все закреплённые» — the panel on «Закреплённые сообщения» (opened if closed). */
+    fun openPins() {
+        val pm = panelModel
+        if (panelOpen && pm != null) pm.openPins() else { panelStart = PanelPage.Pins; panelOpen = true }
+    }
     fun openSettings() { if (deps.settings != null) { panelOpen = false; settingsOpen = true } }
     fun back(): Boolean {
         when {
@@ -400,7 +424,7 @@ fun MainContent(
             // one composition per chat: scroll position, dialogs and focus never carry over to the next one
             if (c != null) key(c.conversationId) {
                 Conversation(c, onBack = if (singlePane) ({ selected = null }) else null, panelOpen = panelOpen,
-                    onTogglePanel = { panelOpen = !panelOpen })
+                    onTogglePanel = { panelOpen = !panelOpen }, onOpenPins = ::openPins)
             }
             else EmptyState(stringResource(Res.string.main_select_chat), stringResource(Res.string.main_select_chat_text))
         }

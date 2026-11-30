@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.2.0 — pins, profile photos, photo editor
+
+Parity with the phone app 0.19.0: pinned messages (D161), profile photos (D162) and the photo editor (D159). The engine
+is unchanged; incoming pins and photos that 0.1.0 already stored now show.
+
+### Features
+
+- **Pinned messages (D161):**
+  - right-click a message → «Закрепить» / «Открепить». Where pins can be shared, pinning asks «У обоих» (1:1) or «У всех»
+    (group) / «Только у меня»; unpinning a shared pin asks «Открепить у всех» / «Только у меня». In the news chat and
+    in a group you left, pins stay on this computer and nothing is asked;
+  - a strip under the conversation header: a segmented bar, «Закреплено · 2 из 3» and one line of the message. A click
+    jumps to the message (highlighted) and moves to the next older pin;
+  - «Все закреплённые» opens «Закреплённые сообщения» in the right panel: sender, date and time, two lines, an
+    «Открепить» button; a click shows the message in the chat;
+  - pin and unpin lines in the chat («Анна закрепил(а) «…»», «Вы открепили «…»») instead of the empty bubble 0.1.0 drew.
+- **Profile photos (D162):**
+  - a person's photo replaces the initials wherever their avatar is drawn (chat list, header, members, panel); family
+    and news art are unchanged. Photos from the phone appear as they arrive;
+  - Settings → Профиль: «Выбрать фото» (the system's file dialog) opens the round 1:1 editor, «Готово» saves it;
+    «Удалить фото» asks first. No «Сделать фото»: the desktop has no camera;
+  - a click on my big avatar or on a contact's photo in the panel opens it full-window; Esc, a click or «Закрыть» closes
+    it. No save.
+  - Initials are sized in dp, so they never outgrow the circle (D160).
+- **Photo editor (D159):** «Изменить» on the photo sheet opens a full-window editor:
+  - crop with a frame the mouse drags by its edges and corners, ratios «Свободно», «Исходный», 1:1, 4:3, 3:4 and 16:9;
+  - «Повернуть» (a quarter turn), «Отразить», «Сбросить»; the wheel zooms the view 1–4×, and dragging beside the frame
+    then pans;
+  - Esc = «Отмена», Enter = «Готово». The sheet then shows the edited picture with «Изменено»;
+  - the edit is rendered from the full-resolution file, compressed or with «Без сжатия», still without EXIF. An edited
+    photo that can't be rendered says «Не удалось изменить фото».
+
 ## 0.1.0 — first desktop version (DSK2)
 
 The first Otter for Ubuntu and Windows. It has its own account and the same engine as the phone app. You install it by

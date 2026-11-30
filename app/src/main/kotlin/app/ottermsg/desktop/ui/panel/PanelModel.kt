@@ -48,6 +48,8 @@ enum class MediaTab { PHOTOS, FILES, LINKS, PLACES }
 sealed interface PanelPage {
     data object Info : PanelPage
     data class Media(val tab: MediaTab) : PanelPage
+    /** D161 «Закреплённые сообщения»: the chat's visible pins. */
+    data object Pins : PanelPage
 }
 
 /** «Профиль» of a 1:1 chat (the phone's ContactProfileUi without the call button: no calls on the desktop). */
@@ -106,8 +108,8 @@ data class AddMembersUi(val query: String = "", val contacts: List<PickContact> 
     val canAdd: Boolean get() = selectedCount > 0 && !busy
 }
 
-/** One of the 4 newest previews; [thumb] = the sender's small JPEG; [ready] = a compressed photo that is here. */
-data class PreviewUi(val localId: Long, val file: Boolean, val thumb: ByteArray?, val ready: Boolean)
+/** One of the 4 newest previews; [thumb] = the sender's small JPEG; [ready] = a photo that is here; [original] = sent «Без сжатия». */
+data class PreviewUi(val localId: Long, val file: Boolean, val thumb: ByteArray?, val ready: Boolean, val original: Boolean = false)
 
 /**
  * D149: the right panel of one conversation — the contact's profile or the group's info (members and the admin
@@ -126,13 +128,17 @@ class PanelModel(
     zone: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
     clock: () -> Long = System::currentTimeMillis,
+    /** The page the panel opens on (the pin strip's list button opens it on [PanelPage.Pins]). */
+    start: PanelPage = PanelPage.Info,
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
 
-    private val _page = MutableStateFlow<PanelPage>(PanelPage.Info)
+    private val _page = MutableStateFlow(start)
     val page: StateFlow<PanelPage> = _page
     fun openMedia(tab: MediaTab = MediaTab.PHOTOS) { _page.value = PanelPage.Media(tab) }
     fun selectTab(tab: MediaTab) { _page.value = PanelPage.Media(tab) }
+    /** D161: «Закреплённые сообщения». */
+    fun openPins() { _page.value = PanelPage.Pins }
     /** One step back inside the panel (Esc, the back arrow); false when already on the first page. */
     fun back(): Boolean {
         if (_page.value is PanelPage.Info) return false
@@ -148,13 +154,15 @@ class PanelModel(
 
     val previews: StateFlow<List<PreviewUi>> = combine(
         sharedSource.observeRecent(conversationId, PREVIEWS), media.photos(conversationId), media.files(conversationId),
-    ) { items, atts, files -> items.map { preview(it, atts[it.localId]?.thumb, files[it.localId]?.thumb, atts[it.localId]?.let { a -> photoState(a) }) } }
+    ) { items, atts, files -> items.map { preview(it, atts[it.localId]?.thumb, files[it.localId]?.thumb, atts[it.localId]?.let { a -> photoState(a) } ?: files[it.localId]?.state) } }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private fun preview(item: SharedItem, photoThumb: ByteArray?, fileThumb: ByteArray?, state: app.ottermsg.core.data.media.FileState?) =
         if (item is MediaItem && item.kind == MediaItem.Kind.PHOTO)
             PreviewUi(item.localId, file = false, thumb = photoThumb, ready = state == app.ottermsg.core.data.media.FileState.READY)
-        else PreviewUi(item.localId, file = item !is MediaItem, thumb = fileThumb, ready = false)
+        else if (item is MediaItem) PreviewUi(item.localId, file = false, thumb = fileThumb,
+            ready = state == app.ottermsg.core.data.media.FileState.READY, original = true)
+        else PreviewUi(item.localId, file = true, thumb = fileThumb, ready = false)
 
     /** The attachments tabs. */
     val shared = SharedMediaModel(conversationId, store, sharedSource, media, scope, zone, locale, clock)

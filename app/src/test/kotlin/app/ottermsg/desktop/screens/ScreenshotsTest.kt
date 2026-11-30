@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toAwtImage
@@ -31,6 +32,9 @@ import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.desktop.ui.lock.LockGate
 import app.ottermsg.desktop.ui.lock.LockModel
 import app.ottermsg.desktop.ui.main.ANNA
+import app.ottermsg.desktop.ui.main.AVATAR_PHOTO_TAG
+import app.ottermsg.desktop.ui.main.AvatarPhotos
+import app.ottermsg.desktop.ui.main.LocalAvatarPhotos
 import app.ottermsg.desktop.ui.main.ConversationMedia
 import app.ottermsg.desktop.ui.main.FakeChatSource
 import app.ottermsg.desktop.ui.main.FakeConversationStore
@@ -38,6 +42,11 @@ import app.ottermsg.desktop.ui.main.FakeGroupStore
 import app.ottermsg.desktop.ui.main.FakePersonFinder
 import app.ottermsg.desktop.ui.main.MainContent
 import app.ottermsg.desktop.ui.main.MainDeps
+import app.ottermsg.desktop.ui.main.PhotoEditor
+import app.ottermsg.core.data.media.PhotoEdit
+import app.ottermsg.desktop.ui.main.FakePins
+import app.ottermsg.desktop.ui.main.pinLineMsg
+import app.ottermsg.desktop.ui.main.pinRow
 import app.ottermsg.desktop.ui.main.message
 import app.ottermsg.desktop.ui.main.summary
 import app.ottermsg.desktop.ui.onboarding.FakeRegistrar
@@ -49,6 +58,8 @@ import app.ottermsg.desktop.ui.panel.FakeShared
 import app.ottermsg.desktop.ui.panel.fileItem
 import app.ottermsg.desktop.ui.panel.linkItem
 import app.ottermsg.desktop.ui.panel.photoItem
+import app.ottermsg.desktop.ui.settings.FakeSettingsSource
+import app.ottermsg.desktop.ui.settings.MY_ID
 import app.ottermsg.desktop.ui.settings.TestLock
 import app.ottermsg.desktop.ui.settings.settingsDeps
 import app.ottermsg.desktop.ui.theme.OtterTheme
@@ -129,6 +140,31 @@ class ScreenshotsTest {
         waitFor("tab_photos")
     }
 
+    /** D161: the pin strip under the header and a pin line in the chat. */
+    @Test fun pinStrip() = shoot("pin-strip") {
+        content { MainContent(chatDeps(pinned = true), scope, onQuit = {}, focused = true) }
+        openChat()
+        waitFor("pin_strip")
+        waitFor("bubble_15")
+    }
+
+    /** D159: the photo editor over the window, 1:1 chosen. */
+    @Test fun photoEditor() = shoot("photo-editor", wholeScene = true) {
+        content { PhotoEditor(picture(14), fullWidth = 4000, fullHeight = 3000, initial = PhotoEdit(), onCancel = {}, onDone = {}) }
+        waitFor("photo_editor_frame")
+        onNodeWithText("1:1").performClick()
+    }
+
+    /** D162: a contact's profile photo in the chat list (Anna); the others keep their initials or art. */
+    @Test fun chatListPhoto() = shoot("chat-list-photo") {
+        val photos = object : AvatarPhotos {
+            override fun small(userId: ByteArray): ImageBitmap? = if (userId.contentEquals(ByteArray(16) { 1 })) picture(3) else null
+        }
+        content { CompositionLocalProvider(LocalAvatarPhotos provides photos) { MainContent(chatDeps(), scope, onQuit = {}, focused = true) } }
+        waitFor("chat_row_1")
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag(AVATAR_PHOTO_TAG), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test fun settingsRoot() = shoot("settings") {
         val deps = MainDeps(FakeChatSource(MutableStateFlow(chats())), FakeConversationStore(), FakePersonFinder(), FakeGroupStore(),
             io = Dispatchers.Unconfined, settings = settingsDeps(TestLock()))
@@ -136,6 +172,22 @@ class ScreenshotsTest {
         waitFor("open_settings")
         onNodeWithTag("open_settings").performClick()
         waitFor("settings_root")
+    }
+
+    /** D162: my photo on the settings profile page, with «Choose photo» / «Remove photo». */
+    @Test fun settingsProfilePhoto() = shoot("settings-profile-photo") {
+        val src = FakeSettingsSource().apply { photoFlow.value = byteArrayOf(1) }
+        val photos = object : AvatarPhotos {
+            override fun small(userId: ByteArray): ImageBitmap? = if (userId.contentEquals(MY_ID)) picture(3) else null
+        }
+        val deps = MainDeps(FakeChatSource(MutableStateFlow(chats())), FakeConversationStore(), FakePersonFinder(), FakeGroupStore(),
+            io = Dispatchers.Unconfined, settings = settingsDeps(TestLock(), src))
+        content { CompositionLocalProvider(LocalAvatarPhotos provides photos) { MainContent(deps, scope, onQuit = {}, focused = true) } }
+        waitFor("open_settings")
+        onNodeWithTag("open_settings").performClick()
+        waitFor("settings_profile")
+        onNodeWithTag("settings_profile").performClick()
+        waitFor("profile_photo_remove")
     }
 
     @Test fun messageMenu() = shoot("message-menu", wholeScene = true) {
@@ -175,8 +227,9 @@ class ScreenshotsTest {
         summary(4, "Vera", at(0, 30), body = "Thanks!"),
     )
 
-    private fun chatDeps(): MainDeps {
+    private fun chatDeps(pinned: Boolean = false): MainDeps {
         val store = FakeConversationStore()
+        val pinLine = if (pinned) listOf(pinLineMsg(16, target = 14, pinned = true, outgoing = true).copy(sentMs = at(9, 42))) else emptyList()
         store.messages.value = listOf(
             message(10, false, "Good morning! Here is the plan for Saturday", at(9, 30)),
             message(11, false, "", at(9, 31), kind = MessageKind.FILE),
@@ -184,7 +237,7 @@ class ScreenshotsTest {
             message(13, false, "", at(9, 36), kind = MessageKind.SYSTEM_KEY_CHANGED),
             message(14, false, "The lake from last time", at(9, 40), kind = MessageKind.PHOTO),
             message(15, true, "Wow! Let's go there again", at(9, 41), status = MessageStatus.DELIVERED),
-        )
+        ) + pinLine
         val shared = FakeShared()
         shared.photos.value = listOf(photoItem(14, at(9, 40)), photoItem(20, at(8, 0)), photoItem(21, at(7, 0)))
         shared.files.value = listOf(fileItem(11, at(9, 31)))
@@ -193,7 +246,7 @@ class ScreenshotsTest {
         media.fileRows.value = mapOf(11L to FileUi("Saturday plan.pdf", 184_320, FileKind.OTHER, false, FileState.READY, 0f, false, false, null))
         media.photoRows.value = listOf(14L, 20L, 21L).associateWith { attachment(it) }
         return MainDeps(FakeChatSource(MutableStateFlow(chats())), store, FakePersonFinder(), FakeGroupStore(), io = Dispatchers.Unconfined,
-            media = media, shared = shared)
+            media = media, shared = shared, pins = FakePins(if (pinned) listOf(pinRow(14, true), pinRow(10, false)) else emptyList()))
     }
 
     private fun attachment(id: Long) = AttachmentEntity(messageLocalId = id, blobKey = ByteArray(16), key = ByteArray(32), digest = ByteArray(32),

@@ -27,16 +27,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.otter_family_avatar
@@ -71,21 +73,39 @@ fun initials(name: String): String =
 
 private val FamilyCircle = Color(0xFFDCF1E3)
 
-/** The phone's OtterAvatar: family art, the news otter, or coloured initials. Decorative (the row names the chat). */
+const val AVATAR_PHOTO_TAG = "avatar_photo"
+const val AVATAR_INITIALS_TAG = "avatar_initials"
+const val AVATAR_ART_TAG = "avatar_art"
+
+/**
+ * The phone's OtterAvatar: family art, the news otter, the person's profile photo (D162, [LocalAvatarPhotos] by the
+ * user id in [seed]) or coloured initials, sized in dp so they never outgrow the circle (D160). Decorative (the row
+ * names the chat).
+ */
 @Composable
 fun Avatar(name: String, seed: ByteArray, size: Dp = Dimens.avatarList, family: Boolean = false, news: Boolean = false,
            modifier: Modifier = Modifier) {
     if (news || family) {
         val art: DrawableResource = if (news) Res.drawable.otter_news_avatar else Res.drawable.otter_family_avatar
-        Box(modifier.size(size).clip(CircleShape).background(FamilyCircle).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        Box(modifier.size(size).clip(CircleShape).background(FamilyCircle).clearAndSetSemantics { testTag = AVATAR_ART_TAG },
+            contentAlignment = Alignment.Center) {
             Image(painterResource(art), contentDescription = null, contentScale = if (news) ContentScale.Crop else ContentScale.Fit,
                 modifier = if (news) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(size * 0.06f))
         }
         return
     }
+    val photo = LocalAvatarPhotos.current.small(seed)
+    if (photo != null) {
+        Image(photo, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = modifier.size(size).clip(CircleShape).clearAndSetSemantics { testTag = AVATAR_PHOTO_TAG })
+        return
+    }
     val c = AvatarPalette.colorsFor(seed, OtterTheme.extraColors.dark)
-    Box(modifier.size(size).background(Color(c.background), CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-        Text(initials(name), color = Color(c.text), fontSize = (size.value * 0.38f).sp, style = MaterialTheme.typography.labelLarge)
+    val fontSize = with(LocalDensity.current) { (size * 0.38f).toSp() }
+    // the box itself has no semantics; the text's are replaced by the tag (decorative)
+    Box(modifier.size(size).background(Color(c.background), CircleShape), contentAlignment = Alignment.Center) {
+        Text(initials(name), color = Color(c.text), fontSize = fontSize, lineHeight = TextUnit.Unspecified,
+            style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics { testTag = AVATAR_INITIALS_TAG })
     }
 }
 
