@@ -179,6 +179,20 @@ It passes when the database opens with the wrapped key, a wrong key fails cleanl
   - it runs alone (laptop load rules).
 - Owner checks on the real laptop are listed as rows with "—".
 
+## After DSK2: parity 0.2.0 (D159, D161, D162 on the desktop)
+
+Otter Desktop 0.2.0 catches up with the phone 0.19.0 without engine changes (the engine already stores pins and
+profile photos). The UI is the desktop's own Compose code mirroring the phone's pure logic and strings:
+
+- **D159 photo editor:** in the photo sheet; the mouse drags the frame and handles, the wheel zooms 1–4×, Esc/Enter =
+  «Отмена»/«Готово». `DesktopPhotoPrep` renders the edit from the full-resolution file. No «Сделать фото» (no camera).
+- **D161 pinned messages:** right-click «Закрепить»/«Открепить» with the phone's dialogs, the strip under the header,
+  «Закреплённые сообщения» (with «Открепить» per row) in the right panel, pin lines in the chat.
+- **D162 profile photos:** in every person's avatar; Settings → Профиль «Выбрать фото» (file dialog → round 1:1 editor)
+  and «Удалить фото»; a full-window viewer without save. Initials sized in dp (D160 rule 6).
+
+Plan: `docs/superpowers/plans/2026-11-30-parity-pins-avatars-editor.md`; manual rows: `docs/parity-manual-test.md`.
+
 ## DSK3 — installers and updates (otter-desktop + small node change) (D157, D158)
 
 - **Packages:** `.deb` (Ubuntu, installs to `/opt/otter-desktop`, with a menu entry) and `.msi` (Windows, per-user

@@ -7,7 +7,7 @@ plugins {
 kotlin { jvmToolchain(21) }
 // Task 11: «О программе» shows the engine commit, stamped at build time from the linked otter-android checkout
 val engineDir: File = rootDir.resolve(providers.gradleProperty("otter.android.dir").getOrElse("../otter-android"))
-val appVersion = "0.1.0"
+val appVersion = "0.2.0"
 val buildInfo by tasks.registering {
     val out = layout.buildDirectory.dir("generated/buildinfo")
     val dir = engineDir
