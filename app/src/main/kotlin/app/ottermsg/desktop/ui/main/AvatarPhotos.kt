@@ -24,7 +24,11 @@ import kotlin.math.roundToInt
  * D162: decoded profile photos (≤ 256 px) by user id; provided at the signed-in root, read by [Avatar]. An
  * implementation backed by snapshot state makes the avatars recompose when a photo arrives, changes or goes.
  */
-interface AvatarPhotos { fun small(userId: ByteArray): ImageBitmap? }
+interface AvatarPhotos {
+    fun small(userId: ByteArray): ImageBitmap?
+    /** The stored full JPEG (≤ 640 px) for the [AvatarViewer], or null; may read the database. */
+    suspend fun full(userId: ByteArray): ByteArray? = null
+}
 
 object NoAvatarPhotos : AvatarPhotos { override fun small(userId: ByteArray): ImageBitmap? = null }
 
@@ -33,11 +37,11 @@ val LocalAvatarPhotos = staticCompositionLocalOf<AvatarPhotos> { NoAvatarPhotos 
 /**
  * D162: the phone's AvatarPhotoCache. Every stored photo of [source] is decoded once per version on [decodeOn]; the
  * map is snapshot state written on [applyOn] (the UI thread). A removed photo drops its entry; one that fails to decode
- * gets none (initials). [close] stops following [source].
+ * gets none (initials). [close] stops following [source]. [full] loads a stored JPEG (the engine's `jpeg(userId)`).
  */
 class DesktopAvatarPhotos(
     source: Flow<List<AvatarEntity>>, scope: CoroutineScope, private val decodeOn: CoroutineDispatcher,
-    private val applyOn: CoroutineDispatcher,
+    private val applyOn: CoroutineDispatcher, private val load: suspend (ByteArray) -> ByteArray? = { null },
 ) : AvatarPhotos {
     private val photos = mutableStateMapOf<String, ImageBitmap>()
     /** Version decoded per user (touched only by the collector). */
@@ -45,6 +49,7 @@ class DesktopAvatarPhotos(
     private val job: Job = scope.launch { source.collect { update(it) } }
 
     override fun small(userId: ByteArray): ImageBitmap? = photos[userId.hex()]
+    override suspend fun full(userId: ByteArray): ByteArray? = load(userId)
 
     fun close() = job.cancel()
 

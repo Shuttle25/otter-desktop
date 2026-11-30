@@ -1,6 +1,8 @@
 package app.ottermsg.desktop.ui.settings
 
 import app.ottermsg.core.data.account.ProfileError
+import app.ottermsg.core.data.avatar.AvatarRules
+import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.core.data.invite.NoInviteRightsException
 import app.ottermsg.core.data.network.NodeRow
 import app.ottermsg.core.data.settings.Settings
@@ -15,13 +17,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.logging.Logger
 
 /** Settings' pages; [parent] is where Esc and the back arrow go (ROOT closes Settings). */
@@ -98,6 +103,12 @@ class SettingsModel(
     private val _phrase = MutableStateFlow<RecoveryPhraseModel?>(null)
     val phrase: StateFlow<RecoveryPhraseModel?> = _phrase
     private var pageJob: Job? = null
+
+    /** D162: my profile photo (JPEG), or null. */
+    val photo: StateFlow<ByteArray?> = src.photo.stateIn(scope, SharingStarted.Eagerly, null)
+    private val _photoResults = MutableSharedFlow<PhotoResult>(extraBufferCapacity = 4)
+    /** D162: «Фото обновлено» / «Не удалось сохранить фото» for the profile page's snackbar. */
+    val photoResults: SharedFlow<PhotoResult> = _photoResults
 
     init {
         enter(start)
@@ -185,6 +196,37 @@ class SettingsModel(
             _nameError.value = e
             _nameSaved.value = e == null
         }
+    }
+
+    /**
+     * D162: makes my photo from [file] with [edit] ([makeAvatar] over [SettingsDeps.prep] at AvatarRules.EDGE), then stores
+     * it and sends it to everyone; reports Saved/Failed in [photoResults]. False if it couldn't be made or was refused.
+     */
+    suspend fun setPhoto(file: File, edit: PhotoEdit): Boolean {
+        val ok = try {
+            withContext(io) {
+                val jpeg = makeAvatar { q -> deps.prep.prepare(file, AvatarRules.EDGE, edit, q).jpeg }
+                jpeg != null && src.setPhoto(jpeg)
+            }
+        } catch (e: Exception) {
+            log.warning("photo not saved: ${e.javaClass.simpleName}"); false
+        }
+        _photoResults.tryEmit(if (ok) PhotoResult.Saved else PhotoResult.Failed)
+        return ok
+    }
+
+    /** «Выбрать фото»: the system's file dialog (images only); blocks until it closes. */
+    fun choosePhoto(title: String): File? = deps.choosePhoto(title)
+
+    /** «Готово» in the round editor: [setPhoto] in the app's work (finishes even if Settings closes). */
+    fun savePhoto(file: File, edit: PhotoEdit) { work.launch { setPhoto(file, edit) } }
+
+    /** The chosen file is not a readable photo. */
+    fun photoUnreadable() { _photoResults.tryEmit(PhotoResult.Failed) }
+
+    /** D162: «Удалить фото» (after the confirmation). */
+    fun removePhoto() {
+        work.launch { runCatching { withContext(io) { src.removePhoto() } }.onFailure { log.warning("photo not removed: ${it.javaClass.simpleName}") } }
     }
 
     fun clearNameError() { _nameError.value = null; _nameSaved.value = false }

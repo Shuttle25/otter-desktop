@@ -16,6 +16,7 @@ import app.ottermsg.desktop.prefs.DesktopPrefs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.io.File
 
 open class FakeLockStore : AppLockStore {
     var hash: ByteArray? = null
@@ -82,6 +83,17 @@ class FakeSettingsSource(
     override suspend fun createInvite(): CreatedInvite = invite()
     override suspend fun networkCode() = "12345 67890 12345"
     override suspend fun nodes() = listOf(NodeRow("x", listOf(EndpointRow("k", "ws://127.0.0.1:9381", "ws:9381", false, 1L, null, 12, 0, 0)), "0.13.0"))
+    /** D162: my photo; [setPhoto] stores what it gets (false when [acceptPhoto] is off). */
+    val photoFlow = MutableStateFlow<ByteArray?>(null)
+    override val photo: Flow<ByteArray?> = photoFlow
+    val photosSet = mutableListOf<ByteArray>()
+    var acceptPhoto = true
+    var removed = 0
+    override suspend fun setPhoto(jpeg: ByteArray): Boolean {
+        if (!acceptPhoto) return false
+        photosSet += jpeg; photoFlow.value = jpeg; return true
+    }
+    override suspend fun removePhoto() { removed++; photoFlow.value = null }
 }
 
 class FakeBackups : BackupControl {
@@ -104,5 +116,6 @@ class FakeBackups : BackupControl {
 val SEED = ByteArray(32) { it.toByte() }
 
 fun settingsDeps(lock: TestLock, src: FakeSettingsSource = FakeSettingsSource(), backups: FakeBackups = FakeBackups(),
-                 prefs: DesktopPrefs = DesktopPrefs.inMemory()) =
-    SettingsDeps(src, lock.lock, backups, seed = { SEED.copyOf() }, prefs = prefs, engineCommit = "abc1234", version = "0.1.0")
+                 prefs: DesktopPrefs = DesktopPrefs.inMemory(), choosePhoto: (String) -> File? = { null }) =
+    SettingsDeps(src, lock.lock, backups, seed = { SEED.copyOf() }, prefs = prefs, engineCommit = "abc1234", version = "0.1.0",
+        choosePhoto = choosePhoto)

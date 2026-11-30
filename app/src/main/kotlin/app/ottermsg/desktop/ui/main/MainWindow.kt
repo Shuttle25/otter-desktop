@@ -110,6 +110,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -194,7 +195,8 @@ fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit, p
     if (shell != null) LaunchedEffect(lock, shell) { shell.shown.collect { lock.setVisible(it && focusedNow) } }
     // D162: profile photos for every person avatar, decoded off the UI thread and applied on it
     val photos = remember(component) {
-        DesktopAvatarPhotos(component.avatars().observePhotos(), component.appScope(), Dispatchers.Default, Dispatchers.Main)
+        DesktopAvatarPhotos(component.avatars().observePhotos(), component.appScope(), Dispatchers.Default, Dispatchers.Main,
+            load = { id -> withContext(Dispatchers.IO) { component.avatars().jpeg(id) } })
     }
     DisposableEffect(photos) { onDispose { photos.close() } }
     CompositionLocalProvider(LocalAvatarPhotos provides photos) {

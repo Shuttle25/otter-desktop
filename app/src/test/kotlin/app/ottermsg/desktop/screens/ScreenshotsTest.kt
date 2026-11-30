@@ -58,6 +58,8 @@ import app.ottermsg.desktop.ui.panel.FakeShared
 import app.ottermsg.desktop.ui.panel.fileItem
 import app.ottermsg.desktop.ui.panel.linkItem
 import app.ottermsg.desktop.ui.panel.photoItem
+import app.ottermsg.desktop.ui.settings.FakeSettingsSource
+import app.ottermsg.desktop.ui.settings.MY_ID
 import app.ottermsg.desktop.ui.settings.TestLock
 import app.ottermsg.desktop.ui.settings.settingsDeps
 import app.ottermsg.desktop.ui.theme.OtterTheme
@@ -170,6 +172,22 @@ class ScreenshotsTest {
         waitFor("open_settings")
         onNodeWithTag("open_settings").performClick()
         waitFor("settings_root")
+    }
+
+    /** D162: my photo on the settings profile page, with «Choose photo» / «Remove photo». */
+    @Test fun settingsProfilePhoto() = shoot("settings-profile-photo") {
+        val src = FakeSettingsSource().apply { photoFlow.value = byteArrayOf(1) }
+        val photos = object : AvatarPhotos {
+            override fun small(userId: ByteArray): ImageBitmap? = if (userId.contentEquals(MY_ID)) picture(3) else null
+        }
+        val deps = MainDeps(FakeChatSource(MutableStateFlow(chats())), FakeConversationStore(), FakePersonFinder(), FakeGroupStore(),
+            io = Dispatchers.Unconfined, settings = settingsDeps(TestLock(), src))
+        content { CompositionLocalProvider(LocalAvatarPhotos provides photos) { MainContent(deps, scope, onQuit = {}, focused = true) } }
+        waitFor("open_settings")
+        onNodeWithTag("open_settings").performClick()
+        waitFor("settings_profile")
+        onNodeWithTag("settings_profile").performClick()
+        waitFor("profile_photo_remove")
     }
 
     @Test fun messageMenu() = shoot("message-menu", wholeScene = true) {

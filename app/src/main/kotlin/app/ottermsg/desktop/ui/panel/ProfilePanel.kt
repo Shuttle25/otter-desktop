@@ -1,6 +1,8 @@
 package app.ottermsg.desktop.ui.panel
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,8 +25,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -32,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.*
 import app.ottermsg.desktop.ui.main.Avatar
+import app.ottermsg.desktop.ui.main.AvatarViewer
+import app.ottermsg.desktop.ui.main.LocalAvatarPhotos
 import app.ottermsg.desktop.ui.main.PhotoImages
 import app.ottermsg.desktop.ui.theme.Dimens
 import org.jetbrains.compose.resources.stringResource
@@ -40,7 +49,8 @@ val PROFILE_AVATAR = 88.dp
 
 /**
  * D149 «Профиль» of a 1:1 chat (mockup 3): avatar, name, @username, «Без звука», the attachments card and a row per kind
- * with its count. No «Позвонить»: calls are not supported on the desktop.
+ * with its count. No «Позвонить»: calls are not supported on the desktop. D162: a click on the contact's photo opens the
+ * [AvatarViewer].
  */
 @Composable
 fun ProfilePanel(model: PanelModel, images: PhotoImages) {
@@ -51,7 +61,15 @@ fun ProfilePanel(model: PanelModel, images: PhotoImages) {
         verticalArrangement = Arrangement.spacedBy(Dimens.s16)) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Dimens.s4)) {
             val name = if (ui.isNews) stringResource(Res.string.news_title) else ui.name
-            Avatar(name, ui.seed, PROFILE_AVATAR, news = ui.isNews)
+            // D162: a click on the contact's photo shows it full-window
+            val photos = LocalAvatarPhotos.current
+            val hasPhoto = !ui.isNews && photos.small(ui.seed) != null
+            var viewing by remember { mutableStateOf(false) }
+            Box(Modifier.clip(CircleShape).testTag("panel_avatar")
+                .let { if (hasPhoto) it.clickable(onClickLabel = stringResource(Res.string.profile_photo_cd)) { viewing = true } else it }) {
+                Avatar(name, ui.seed, PROFILE_AVATAR, news = ui.isNews)
+            }
+            if (viewing) AvatarViewer(load = { photos.full(ui.seed) }, onClose = { viewing = false })
             Spacer(Modifier.height(Dimens.s4))
             Text(name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { heading() }.testTag("profile_name"))

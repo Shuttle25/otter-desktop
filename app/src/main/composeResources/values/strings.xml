@@ -514,4 +514,12 @@
     <string name="pins_title">Pinned messages</string>
     <string name="pins_empty">No pinned messages</string>
     <string name="pins_you">You</string>
+    <!-- D162: my profile photo and the photo viewer -->
+    <string name="profile_photo_choose">Choose photo</string>
+    <string name="profile_photo_remove">Remove photo</string>
+    <string name="profile_photo_remove_q">Remove profile photo?</string>
+    <string name="profile_photo_saved">Photo updated</string>
+    <string name="profile_photo_failed">Couldn’t save the photo</string>
+    <string name="profile_photo_cd">Profile photo</string>
+    <string name="avatar_viewer_close">Close</string>
 </resources>

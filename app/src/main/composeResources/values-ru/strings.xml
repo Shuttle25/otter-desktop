@@ -514,4 +514,12 @@
     <string name="pins_title">Закреплённые сообщения</string>
     <string name="pins_empty">Нет закреплённых сообщений</string>
     <string name="pins_you">Вы</string>
+    <!-- D162: моё фото профиля и просмотр фото -->
+    <string name="profile_photo_choose">Выбрать фото</string>
+    <string name="profile_photo_remove">Удалить фото</string>
+    <string name="profile_photo_remove_q">Удалить фото профиля?</string>
+    <string name="profile_photo_saved">Фото обновлено</string>
+    <string name="profile_photo_failed">Не удалось сохранить фото</string>
+    <string name="profile_photo_cd">Фото профиля</string>
+    <string name="avatar_viewer_close">Закрыть</string>
 </resources>
