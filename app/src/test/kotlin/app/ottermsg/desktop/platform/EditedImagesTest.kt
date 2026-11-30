@@ -86,7 +86,33 @@ class EditedImagesTest {
     @Test fun orientedPreviewIsSubsampledButKnowsTheFullSize() {
         val o = PhotoDecoder.decodeOriented(file(quadrants(5000, 100)))!!
         assertEquals(5000, o.fullWidth); assertEquals(100, o.fullHeight)
-        assertEquals(2500, o.image.width) // sample 2, as the phone's decodeOriented
+        assertEquals(2048, o.image.width) // sample 2 gives 2500, then scaled to the 2048 long edge
+        assertEquals(41, o.image.height)
+    }
+
+    @Test fun orientedPreviewIsScaledAfterTheTurn() {
+        val o = PhotoDecoder.decodeOriented(file(quadrants(3000, 1000), orientation = 6))!!
+        assertEquals(1000, o.fullWidth); assertEquals(3000, o.fullHeight)
+        assertEquals(2048, o.image.height); assertEquals(683, o.image.width)
+        assertQuadrants(o.image, BLUE, RED, YELLOW, GREEN)
+    }
+
+    @Test fun everyTurnAndMirrorMatchesThePixelMaths() {
+        val w = 5; val h = 3
+        val src = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).apply { for (y in 0 until h) for (x in 0 until w) setRGB(x, y, y * w + x) }
+        for (turns in 0..3) for (flip in listOf(false, true)) {
+            val t = EditedImages.turned(src, PhotoEdit(rotation = turns, flipH = flip))
+            val odd = turns % 2 == 1
+            assertEquals(if (odd) h else w, t.width); assertEquals(if (odd) w else h, t.height)
+            for (y in 0 until h) for (x in 0 until w) {
+                // counter-clockwise quarter turns, then a left-right mirror
+                var px = x; var py = y; var cw = w; var ch = h
+                repeat(turns) { val nx = py; val ny = cw - 1 - px; px = nx; py = ny; val tmp = cw; cw = ch; ch = tmp }
+                if (flip) px = cw - 1 - px
+                assertEquals("turns=$turns flip=$flip ($x,$y)", y * w + x, t.getRGB(px, py) and 0xFFFFFF)
+            }
+        }
+        assertEquals(0, src.getRGB(0, 0) and 0xFFFFFF) // the source is never changed
     }
 
     @Test fun unreadableFileHasNoPreview() {

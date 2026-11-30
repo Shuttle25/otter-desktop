@@ -52,8 +52,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.toAwtImage
-import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -79,7 +78,6 @@ import androidx.compose.ui.window.PopupProperties
 import app.ottermsg.core.data.media.CropGeometry
 import app.ottermsg.core.data.media.CropGeometry.Handle
 import app.ottermsg.core.data.media.PhotoEdit
-import app.ottermsg.desktop.platform.EditedImages
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.*
 import app.ottermsg.desktop.ui.theme.Dimens
@@ -131,9 +129,10 @@ fun PhotoEditor(preview: ImageBitmap, fullWidth: Int, fullHeight: Int, initial: 
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     val (dw, dh) = CropGeometry.displaySize(fullWidth, fullHeight, edit.rotation)
-    val shown = remember(preview, edit.rotation, edit.flipH) {
-        if (edit.rotation % 4 == 0 && !edit.flipH) preview else EditedImages.turned(preview.toAwtImage(), edit).toComposeImageBitmap()
-    }
+    // turns and the mirror are drawn (a canvas transform), never re-rendered: the preview can be 2048 px a side
+    val turns = ((edit.rotation % 4) + 4) % 4
+    val shownW = if (turns % 2 == 1) preview.height else preview.width
+    val shownH = if (turns % 2 == 1) preview.width else preview.height
     fun rotate() {
         var e = CropGeometry.rotateCcw(edit)
         if (fixedRatio != null) {   // the frame turns with the photo; keep the locked ratio if rounding moved it
@@ -178,8 +177,8 @@ fun PhotoEditor(preview: ImageBitmap, fullWidth: Int, fullHeight: Int, initial: 
 
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(Dimens.s24)) {
             val boxW = constraints.maxWidth.toFloat(); val boxH = constraints.maxHeight.toFloat()
-            val fit = min(boxW / shown.width, boxH / shown.height)
-            val bw = shown.width * fit; val bh = shown.height * fit
+            val fit = min(boxW / shownW, boxH / shownH)
+            val bw = shownW * fit; val bh = shownH * fit
             val img = Rect(Offset((boxW - bw * zoom) / 2f + pan.x, (boxH - bh * zoom) / 2f + pan.y), Size(bw * zoom, bh * zoom))
             val c = edit.crop
             val frame = Rect(img.left + c.left * img.width, img.top + c.top * img.height,
@@ -245,8 +244,20 @@ fun PhotoEditor(preview: ImageBitmap, fullWidth: Int, fullHeight: Int, initial: 
                         dragging = null
                     }
                 }) {
-                drawImage(shown, dstOffset = IntOffset(img.left.roundToInt(), img.top.roundToInt()),
-                    dstSize = IntSize(img.width.roundToInt(), img.height.roundToInt()), filterQuality = FilterQuality.Medium)
+                if (turns == 0 && !edit.flipH) {
+                    drawImage(preview, dstOffset = IntOffset(img.left.roundToInt(), img.top.roundToInt()),
+                        dstSize = IntSize(img.width.roundToInt(), img.height.roundToInt()), filterQuality = FilterQuality.Medium)
+                } else {
+                    // the untouched preview, centred on the turned rectangle: turned counter-clockwise, then mirrored
+                    val w = if (turns % 2 == 1) img.height else img.width; val h = if (turns % 2 == 1) img.width else img.height
+                    withTransform({
+                        if (edit.flipH) scale(-1f, 1f, pivot = img.center)
+                        rotate(-90f * turns, pivot = img.center)
+                    }) {
+                        drawImage(preview, dstOffset = IntOffset((img.center.x - w / 2f).roundToInt(), (img.center.y - h / 2f).roundToInt()),
+                            dstSize = IntSize(w.roundToInt(), h.roundToInt()), filterQuality = FilterQuality.Medium)
+                    }
+                }
                 if (round) {
                     // D162: dim everything outside the circle inscribed in the frame; a plain circle outline, no handles
                     drawPath(Path().apply { addRect(img); addOval(frame); fillType = PathFillType.EvenOdd }, Dim)

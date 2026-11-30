@@ -1,6 +1,7 @@
 package app.ottermsg.desktop.platform
 
 import app.ottermsg.core.data.media.CropGeometry
+import app.ottermsg.core.data.media.NRect
 import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.core.data.media.PhotoPrep
 import app.ottermsg.core.data.media.PhotoPrep.Companion.MAX_EDGE
@@ -44,38 +45,49 @@ class DesktopPhotoPrep : PhotoPrep {
         val degrees = ImageFiles.rotationDegrees(ImageFiles.orientation(source))
         val turns = (CropGeometry.exifTurns(degrees) + edit.rotation) % 4
         val s = CropGeometry.toSource(edit.crop, turns, edit.flipH)
-        val region = try {
-            ImageFiles.withReader(source) { r ->
-                val w = r.getWidth(0); val h = r.getHeight(0)
-                if (w <= 0 || h <= 0) throw Unreadable()
-                val left = (s.left * w).roundToInt().coerceIn(0, w - 1); val top = (s.top * h).roundToInt().coerceIn(0, h - 1)
-                val right = (s.right * w).roundToInt().coerceIn(1, w); val bottom = (s.bottom * h).roundToInt().coerceIn(1, h)
-                val rect = Rectangle(left, top, right - left, bottom - top)
-                if (rect.width <= 0 || rect.height <= 0) throw Unreadable()
-                var sample = 1
-                while (max(rect.width, rect.height) / (sample * 2) >= maxEdge) sample *= 2
-                readRegion(r, rect, sample) ?: readByCut(r, rect, sample) ?: throw Unreadable()
-            } ?: throw Unreadable()
-        } catch (e: Unreadable) { throw e } catch (e: Exception) { throw Unreadable().apply { initCause(e) } }
-        var out = rotate(region, (360 - 90 * turns) % 360) // [rotate] is clockwise
-        if (edit.flipH) out = mirror(out)
-        val scaled = scaleDown(out, maxEdge)
+        // the region is passed straight on, not kept in a local: once turned, it can be collected
+        val scaled = scaleDown(EditedImages.turned(readEdited(source, s, maxEdge), turns, edit.flipH), maxEdge)
         return Prepared(compress(scaled, quality), scaled.width, scaled.height, thumbnail(scaled))
     }
 
-    private fun readRegion(r: ImageReader, rect: Rectangle, sample: Int): BufferedImage? = runCatching {
-        val p = r.defaultReadParam.apply { sourceRegion = rect; if (sample > 1) setSourceSubsampling(sample, sample, 0, 0) }
-        r.read(0, p)?.let(::opaque)
-    }.getOrNull()
+    private fun readEdited(source: File, s: NRect, maxEdge: Int): BufferedImage = try {
+        readRegion(source, s, maxEdge) ?: readByCut(source, s, maxEdge) ?: throw Unreadable()
+    } catch (e: Unreadable) { throw e } catch (e: Exception) { throw Unreadable().apply { initCause(e) } }
 
-    /** Readers that can't read a region: decode the whole file subsampled, then cut. */
-    private fun readByCut(r: ImageReader, rect: Rectangle, sample: Int): BufferedImage? = runCatching {
+    /** The source rectangle of [s] (normalized) in [r]'s pixels and the subsampling that keeps its long edge ≥ [maxEdge]. */
+    private fun regionOf(r: ImageReader, s: NRect, maxEdge: Int): Pair<Rectangle, Int> {
+        val w = r.getWidth(0); val h = r.getHeight(0)
+        if (w <= 0 || h <= 0) throw Unreadable()
+        val left = (s.left * w).roundToInt().coerceIn(0, w - 1); val top = (s.top * h).roundToInt().coerceIn(0, h - 1)
+        val right = (s.right * w).roundToInt().coerceIn(1, w); val bottom = (s.bottom * h).roundToInt().coerceIn(1, h)
+        val rect = Rectangle(left, top, right - left, bottom - top)
+        if (rect.width <= 0 || rect.height <= 0) throw Unreadable()
+        var sample = 1
+        while (max(rect.width, rect.height) / (sample * 2) >= maxEdge) sample *= 2
+        return rect to sample
+    }
+
+    /** Reads only the region (subsampled); null when this reader can't (an exception, not an OutOfMemoryError). */
+    private fun readRegion(source: File, s: NRect, maxEdge: Int): BufferedImage? = try {
+        ImageFiles.withReader(source) { r ->
+            val (rect, sample) = regionOf(r, s, maxEdge)
+            val p = r.defaultReadParam.apply { sourceRegion = rect; if (sample > 1) setSourceSubsampling(sample, sample, 0, 0) }
+            r.read(0, p)?.let(::opaque)
+        }
+    } catch (e: Unreadable) { throw e } catch (e: Exception) { null }
+
+    /**
+     * Readers that can't read a region: decode the whole file subsampled, then cut. A new reader on a new stream —
+     * [ImageFiles.withReader]'s stream is forward-only, so the first reader can't go back to the start.
+     */
+    private fun readByCut(source: File, s: NRect, maxEdge: Int): BufferedImage? = ImageFiles.withReader(source) { r ->
+        val (rect, sample) = regionOf(r, s, maxEdge)
         val p = r.defaultReadParam.apply { if (sample > 1) setSourceSubsampling(sample, sample, 0, 0) }
-        val full = opaque(r.read(0, p) ?: return null)
+        val full = opaque(r.read(0, p) ?: return@withReader null)
         val l = (rect.x / sample).coerceIn(0, full.width - 1); val t = (rect.y / sample).coerceIn(0, full.height - 1)
         val cw = (rect.width / sample).coerceIn(1, full.width - l); val ch = (rect.height / sample).coerceIn(1, full.height - t)
         full.getSubimage(l, t, cw, ch)
-    }.getOrNull()
+    }
 
     private fun prepareQuality(source: File, maxEdge: Int, quality: Int): Prepared {
         val (raw, _) = decode(source, maxEdge)
@@ -111,7 +123,6 @@ class DesktopPhotoPrep : PhotoPrep {
     }
 
     private fun rotate(b: BufferedImage, degrees: Int) = EditedImages.rotate(b, degrees)
-    private fun mirror(b: BufferedImage) = EditedImages.mirror(b)
 
     /** Long edge ≤ [maxEdge], never up; bilinear halving steps then one final step keep the quality of a box filter. */
     private fun scaleDown(b: BufferedImage, maxEdge: Int): BufferedImage {

@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.DesktopComposeUiTest
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -129,6 +131,34 @@ class PhotoEditorTest {
         onNodeWithText("3:4").assertIsSelected()
         done()
         assertEquals(1, r.done!!.rotation)
+    }
+
+    /** The colour drawn at the frame's quarter points (top-left, top-right, bottom-left, bottom-right). */
+    private fun DesktopComposeUiTest.quarterColours(): List<Int> {
+        val shot = onNodeWithTag(PHOTO_EDITOR_CANVAS_TAG).captureToImage().toAwtImage()
+        val c = onNodeWithTag(PHOTO_EDITOR_CANVAS_TAG).getBoundsInRoot()
+        val f = frame().translate(-c.left.value, -c.top.value)
+        return listOf(0.25f to 0.25f, 0.75f to 0.25f, 0.25f to 0.75f, 0.75f to 0.75f).map { (x, y) ->
+            shot.getRGB((f.left + f.width * x).toInt(), (f.top + f.height * y).toInt()) and 0xFFFFFF
+        }
+    }
+
+    private fun near(a: Int, b: Int) = (0..2).all { kotlin.math.abs((a shr (it * 8) and 0xFF) - (b shr (it * 8) and 0xFF)) < 48 }
+
+    private fun assertQuarters(got: List<Int>, vararg want: Int) = got.zip(want.toList()).forEachIndexed { i, (g, w) ->
+        assertTrue("quarter $i: want ${Integer.toHexString(w)} got ${Integer.toHexString(g)}", near(g, w))
+    }
+
+    @Test fun turnsAndTheMirrorAreDrawnOnThePicture() = runDesktopComposeUiTest(1100, 720) {
+        editor()
+        val red = 0xE02020; val green = 0x20C020; val blue = 0x2020E0; val yellow = 0xE0E020
+        assertQuarters(quarterColours(), red, green, blue, yellow)
+        onNodeWithTag("photo_edit_rotate").performClick() // counter-clockwise, as EditedImages.turned
+        waitForIdle()
+        assertQuarters(quarterColours(), green, yellow, red, blue)
+        onNodeWithTag("photo_edit_flip").performClick()
+        waitForIdle()
+        assertQuarters(quarterColours(), yellow, green, blue, red)
     }
 
     @Test fun resetIsOffUntilSomethingChanges() = runDesktopComposeUiTest(1100, 720) {

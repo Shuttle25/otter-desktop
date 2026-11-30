@@ -53,8 +53,8 @@ object PhotoDecoder {
     }.getOrNull()
 
     /**
-     * D159: the editor's picture of a local photo — decoded with the same bounds at about [maxPx] (the phone's 2048),
-     * turned by its EXIF orientation as it will be sent — plus the oriented full size. Null when it can't be decoded.
+     * D159: the editor's picture of a local photo — decoded with the same bounds, then scaled to ≤ [maxPx] long edge (the
+     * phone's 2048), turned by its EXIF orientation as it will be sent — plus the oriented full size. Null when it can't be decoded.
      */
     fun decodeOriented(file: File, maxPx: Int = EDITOR_PX): OrientedPhoto? = runCatching {
         val (raw, size) = ImageFiles.withReader(file) { r ->
@@ -64,7 +64,8 @@ object PhotoDecoder {
         } ?: return null
         val degrees = ImageFiles.rotationDegrees(ImageFiles.orientation(file))
         val turned = degrees == 90 || degrees == 270
-        OrientedPhoto(EditedImages.rotate(raw, degrees), if (turned) size.second else size.first, if (turned) size.first else size.second)
+        // the power-of-two subsampling can leave up to ~2 × maxPx: scale down so the preview is really ≤ maxPx
+        OrientedPhoto(EditedImages.rotate(EditedImages.scaleDown(raw, maxPx), degrees), if (turned) size.second else size.first, if (turned) size.first else size.second)
     }.getOrNull()
 
     const val EDITOR_PX = 2048

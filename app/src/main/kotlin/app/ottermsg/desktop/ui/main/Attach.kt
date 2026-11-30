@@ -151,7 +151,7 @@ fun PhotoSheet(p: PendingPhoto, initialCaption: String, original: Boolean, sendi
     var caption by remember(p) { mutableStateOf(initialCaption) }
     var editing by remember(p) { mutableStateOf(false) }
     val decoded by produceState<OrientedPreview?>(null, p.file) { value = withContext(Dispatchers.IO) { orientedPreview(p.file) } }
-    // the picture as it will be sent
+    // the picture as it will be sent; produceState keeps the last value while a new edit renders (no flash of the name)
     val preview by produceState<ImageBitmap?>(null, decoded, edit) {
         val d = decoded
         value = if (d == null) null else if (edit == null) d.bitmap
