@@ -1,5 +1,7 @@
 package app.ottermsg.desktop.platform
 
+import app.ottermsg.core.data.media.CropGeometry
+import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.core.data.media.PhotoPrep
 import app.ottermsg.core.data.media.PhotoPrep.Companion.MAX_EDGE
 import app.ottermsg.core.data.media.PhotoPrep.Companion.QUALITY
@@ -9,12 +11,14 @@ import app.ottermsg.core.data.media.PhotoPrep.Prepared
 import app.ottermsg.core.data.media.PhotoPrep.Thumb
 import app.ottermsg.core.data.media.PhotoPrep.Unreadable
 import java.awt.Color
+import java.awt.Rectangle
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
+import javax.imageio.ImageReader
 import javax.imageio.ImageWriteParam
 import javax.imageio.plugins.jpeg.JPEGImageWriteParam
 import javax.imageio.stream.MemoryCacheImageOutputStream
@@ -26,12 +30,57 @@ import kotlin.math.roundToInt
  * flatten onto white, scale the long edge down to ≤ maxEdge, apply the EXIF rotation (metadata-extractor; after scaling,
  * which keeps the long edge and needs less memory), and write JPEG
  * with an explicit quality and **no metadata** (only JFIF), so EXIF/GPS never leave the computer.
+ * D159: photo edits (crop, quarter turns, mirror) are rendered from the full-resolution file, like AndroidPhotoPrep.
  */
 class DesktopPhotoPrep : PhotoPrep {
-    override fun prepare(source: File, maxEdge: Int): Prepared {
+    override fun prepare(source: File, maxEdge: Int): Prepared = prepareQuality(source, maxEdge, QUALITY)
+
+    /**
+     * D159: reads only the cropped region of the file (subsampled), then turns it [PhotoEdit.rotation] plus the EXIF
+     * turns counter-clockwise and mirrors it, so the result is what the editor showed; long edge ≤ [maxEdge], JPEG [quality].
+     */
+    override fun prepare(source: File, maxEdge: Int, edit: PhotoEdit?, quality: Int): Prepared {
+        if (edit == null || edit.isIdentity) return prepareQuality(source, maxEdge, quality)
+        val degrees = ImageFiles.rotationDegrees(ImageFiles.orientation(source))
+        val turns = (CropGeometry.exifTurns(degrees) + edit.rotation) % 4
+        val s = CropGeometry.toSource(edit.crop, turns, edit.flipH)
+        val region = try {
+            ImageFiles.withReader(source) { r ->
+                val w = r.getWidth(0); val h = r.getHeight(0)
+                if (w <= 0 || h <= 0) throw Unreadable()
+                val left = (s.left * w).roundToInt().coerceIn(0, w - 1); val top = (s.top * h).roundToInt().coerceIn(0, h - 1)
+                val right = (s.right * w).roundToInt().coerceIn(1, w); val bottom = (s.bottom * h).roundToInt().coerceIn(1, h)
+                val rect = Rectangle(left, top, right - left, bottom - top)
+                if (rect.width <= 0 || rect.height <= 0) throw Unreadable()
+                var sample = 1
+                while (max(rect.width, rect.height) / (sample * 2) >= maxEdge) sample *= 2
+                readRegion(r, rect, sample) ?: readByCut(r, rect, sample) ?: throw Unreadable()
+            } ?: throw Unreadable()
+        } catch (e: Unreadable) { throw e } catch (e: Exception) { throw Unreadable().apply { initCause(e) } }
+        var out = rotate(region, (360 - 90 * turns) % 360) // [rotate] is clockwise
+        if (edit.flipH) out = mirror(out)
+        val scaled = scaleDown(out, maxEdge)
+        return Prepared(compress(scaled, quality), scaled.width, scaled.height, thumbnail(scaled))
+    }
+
+    private fun readRegion(r: ImageReader, rect: Rectangle, sample: Int): BufferedImage? = runCatching {
+        val p = r.defaultReadParam.apply { sourceRegion = rect; if (sample > 1) setSourceSubsampling(sample, sample, 0, 0) }
+        r.read(0, p)?.let(::opaque)
+    }.getOrNull()
+
+    /** Readers that can't read a region: decode the whole file subsampled, then cut. */
+    private fun readByCut(r: ImageReader, rect: Rectangle, sample: Int): BufferedImage? = runCatching {
+        val p = r.defaultReadParam.apply { if (sample > 1) setSourceSubsampling(sample, sample, 0, 0) }
+        val full = opaque(r.read(0, p) ?: return null)
+        val l = (rect.x / sample).coerceIn(0, full.width - 1); val t = (rect.y / sample).coerceIn(0, full.height - 1)
+        val cw = (rect.width / sample).coerceIn(1, full.width - l); val ch = (rect.height / sample).coerceIn(1, full.height - t)
+        full.getSubimage(l, t, cw, ch)
+    }.getOrNull()
+
+    private fun prepareQuality(source: File, maxEdge: Int, quality: Int): Prepared {
         val (raw, _) = decode(source, maxEdge)
         val scaled = rotate(scaleDown(raw, maxEdge), ImageFiles.rotationDegrees(ImageFiles.orientation(source))) // same long edge
-        return Prepared(compress(scaled, QUALITY), scaled.width, scaled.height, thumbnail(scaled))
+        return Prepared(compress(scaled, quality), scaled.width, scaled.height, thumbnail(scaled))
     }
 
     override fun thumb(source: File): Thumb {
@@ -74,6 +123,15 @@ class DesktopPhotoPrep : PhotoPrep {
             dst[dy * dw + dx] = src[y * w + x]
         }
         return BufferedImage(dw, dh, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, dw, dh, dst, 0, dw) }
+    }
+
+    /** Left↔right mirror. */
+    private fun mirror(b: BufferedImage): BufferedImage {
+        val w = b.width; val h = b.height
+        val src = b.getRGB(0, 0, w, h, null, 0, w)
+        val dst = IntArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) dst[y * w + (w - 1 - x)] = src[y * w + x]
+        return BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, w, h, dst, 0, w) }
     }
 
     /** Long edge ≤ [maxEdge], never up; bilinear halving steps then one final step keep the quality of a box filter. */
