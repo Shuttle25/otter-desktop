@@ -39,6 +39,7 @@ import androidx.compose.ui.window.PopupProperties
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.*
 import app.ottermsg.desktop.ui.theme.Dimens
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
@@ -58,7 +59,8 @@ fun AvatarViewer(load: suspend () -> ByteArray?, onClose: () -> Unit) {
     val close by rememberUpdatedState(onClose)
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(Unit) {
-        image = load()?.let { jpeg -> withContext(Dispatchers.Default) { decodeFull(jpeg) } }
+        // a failed load (the engine closing, a database error) shows nothing, so it closes like a missing photo
+        image = loadOrNull(load)?.let { jpeg -> withContext(Dispatchers.Default) { decodeFull(jpeg) } }
         if (image == null) close()
     }
     Popup(popupPositionProvider = WindowCorner, onDismissRequest = onClose, properties = PopupProperties(focusable = true),
@@ -78,4 +80,9 @@ fun AvatarViewer(load: suspend () -> ByteArray?, onClose: () -> Unit) {
 }
 
 /** The whole JPEG (a profile photo is ≤ 640 px a side), or null if it can't be decoded. */
-private fun decodeFull(jpeg: ByteArray): ImageBitmap? = runCatching { SkiaImage.makeFromEncoded(jpeg).toComposeImageBitmap() }.getOrNull()
+private fun decodeFull(jpeg: ByteArray): ImageBitmap? =
+    runCatching { SkiaImage.makeFromEncoded(jpeg).use { it.toComposeImageBitmap() } }.getOrNull() // the bitmap is a copy
+
+/** [load]'s bytes, or null when it fails; cancellation still cancels. */
+private suspend fun loadOrNull(load: suspend () -> ByteArray?): ByteArray? =
+    try { load() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }

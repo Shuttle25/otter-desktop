@@ -41,6 +41,7 @@ import app.ottermsg.desktop.res.*
 import app.ottermsg.desktop.ui.main.Avatar
 import app.ottermsg.desktop.ui.main.AvatarViewer
 import app.ottermsg.desktop.ui.main.LocalAvatarPhotos
+import app.ottermsg.desktop.ui.main.hex
 import app.ottermsg.desktop.ui.main.PhotoImages
 import app.ottermsg.desktop.ui.theme.Dimens
 import org.jetbrains.compose.resources.stringResource
@@ -64,7 +65,8 @@ fun ProfilePanel(model: PanelModel, images: PhotoImages) {
             // D162: a click on the contact's photo shows it full-window
             val photos = LocalAvatarPhotos.current
             val hasPhoto = !ui.isNews && photos.small(ui.seed) != null
-            var viewing by remember { mutableStateOf(false) }
+            // keyed on the contact: switching chats with the viewer open must not open it on the next one
+            var viewing by remember(ui.seed.hex()) { mutableStateOf(false) }
             Box(Modifier.clip(CircleShape).testTag("panel_avatar")
                 .let { if (hasPhoto) it.clickable(onClickLabel = stringResource(Res.string.profile_photo_cd)) { viewing = true } else it }) {
                 Avatar(name, ui.seed, PROFILE_AVATAR, news = ui.isNews)

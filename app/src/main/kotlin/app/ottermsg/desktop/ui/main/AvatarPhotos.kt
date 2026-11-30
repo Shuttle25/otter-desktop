@@ -79,11 +79,12 @@ class DesktopAvatarPhotos(
                 val w = (img.width * k).roundToInt().coerceAtLeast(1)
                 val h = (img.height * k).roundToInt().coerceAtLeast(1)
                 val bmp = Bitmap()
-                if (!bmp.allocPixels(ImageInfo.makeN32Premul(w, h))) return@runCatching null
-                val pixels = bmp.peekPixels() ?: return@runCatching null
-                if (!img.scalePixels(pixels, FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR), false)) {
-                    bmp.close(); return@runCatching null
-                }
+                try {
+                    val ok = bmp.allocPixels(ImageInfo.makeN32Premul(w, h)) && (bmp.peekPixels()?.use { pixels ->
+                        img.scalePixels(pixels, FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR), false)
+                    } ?: false)
+                    if (!ok) { bmp.close(); return@runCatching null }
+                } catch (e: Throwable) { bmp.close(); throw e }
                 bmp.setImmutable()
                 bmp.asComposeImageBitmap()
             }

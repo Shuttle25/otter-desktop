@@ -67,6 +67,12 @@ class AvatarViewerTest {
         waitUntil(timeoutMillis = 5_000) { !open }
     }
 
+    @Test fun aFailedLoadClosesInsteadOfCrashing() = runComposeUiTest {
+        var open by mutableStateOf(true)
+        setContent { OtterTheme(ThemeMode.LIGHT) { if (open) AvatarViewer(load = { error("engine closed") }, onClose = { open = false }) } }
+        waitUntil(timeoutMillis = 5_000) { !open }
+    }
+
     @Test fun aClickOnTheContactsPhotoInThePanelOpensTheViewer() = runComposeUiTest {
         val small = ImageIO.read(jpeg.inputStream()).toComposeImageBitmap()
         val photos = object : AvatarPhotos {
