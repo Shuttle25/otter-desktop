@@ -2,6 +2,8 @@ package app.ottermsg.desktop.ui.main
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import app.ottermsg.desktop.platform.EditedImages
+import app.ottermsg.desktop.platform.ImageFiles
 import app.ottermsg.desktop.platform.ImageLru
 import app.ottermsg.desktop.platform.PhotoDecoder
 import app.ottermsg.core.data.media.PhotoReaders
@@ -22,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap
 class PhotoPictures(
     private val open: suspend (Long) -> InputStream?,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** A FILE message's plaintext (an original photo sent «Без сжатия»), or null while it isn't here. */
+    private val openFile: suspend (Long) -> InputStream? = { null },
 ) {
     private val cache = ImageLru<String, ImageBitmap>(CACHE_BYTES) { it.width.toLong() * it.height * 4 }
     private val thumbs = ImageLru<Long, ImageBitmap>(THUMB_CACHE_BYTES) { it.width.toLong() * it.height * 4 }
@@ -46,6 +50,24 @@ class PhotoPictures(
     }
 
     fun corrupt(localId: Long): Boolean = localId in corrupt
+
+    /**
+     * An original photo (a FILE, «Без сжатия») that is here, at about [maxPx] long edge and turned by its EXIF
+     * orientation (originals keep it); same bounds as [photo]. Null when it isn't here or isn't a picture we can decode.
+     */
+    suspend fun original(localId: Long, maxPx: Int): ImageBitmap? {
+        val k = "f$localId:$maxPx"
+        cache[k]?.let { return it }
+        return decoding.withPermit {
+            cache[k] ?: withContext(io) {
+                val size = (openFile(localId) ?: return@withContext null).use { PhotoDecoder.bounds(it) } ?: return@withContext null
+                val sample = PhotoReaders.sampleFor(size.first, size.second, maxPx) ?: return@withContext null
+                val raw = (openFile(localId) ?: return@withContext null).use { PhotoDecoder.read(it, sample) } ?: return@withContext null
+                val degrees = ImageFiles.rotationDegrees(openFile(localId)?.use { ImageFiles.orientation(it) })
+                EditedImages.rotate(EditedImages.scaleDown(raw, maxPx), degrees).toComposeImageBitmap().also { cache.put(k, it) }
+            }
+        }
+    }
 
     /** The sender's thumbnail of message [localId], cached per message (bounded like a photo). */
     suspend fun thumb(localId: Long, bytes: ByteArray?): ImageBitmap? {

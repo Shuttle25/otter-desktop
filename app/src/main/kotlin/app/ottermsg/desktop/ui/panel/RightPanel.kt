@@ -54,6 +54,7 @@ import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.*
 import app.ottermsg.desktop.ui.main.ConversationModel
 import app.ottermsg.desktop.ui.main.PhotoImages
+import app.ottermsg.desktop.ui.main.thumbSoftened
 import app.ottermsg.desktop.ui.main.conversationTitle
 import app.ottermsg.desktop.ui.theme.Dimens
 import org.jetbrains.compose.resources.getString
@@ -64,6 +65,7 @@ fun imagesOf(conv: ConversationModel): PhotoImages = object : PhotoImages {
     override suspend fun photo(localId: Long, maxPx: Int) = conv.photo(localId, maxPx)
     override fun corrupt(localId: Long) = conv.photoCorrupt(localId)
     override suspend fun thumb(localId: Long, bytes: ByteArray?) = conv.thumb(localId, bytes)
+    override suspend fun original(localId: Long, maxPx: Int) = conv.original(localId, maxPx)
 }
 
 /** Edge of the decoded picture behind a grid tile or a preview. */
@@ -162,12 +164,14 @@ fun MediaCard(count: Int, previews: List<PreviewUi>, images: PhotoImages, onClic
 
 @Composable
 private fun PreviewTile(p: PreviewUi, images: PhotoImages, modifier: Modifier) {
-    val image by produceState<ImageBitmap?>(null, p.localId, p.ready, p.thumb) {
-        value = (if (p.ready) images.photo(p.localId, TILE_PX) else null) ?: images.thumb(p.localId, p.thumb)
+    val picture by produceState<Pair<ImageBitmap, Boolean>?>(null, p.localId, p.ready, p.thumb) {
+        val full = if (!p.ready) null else if (p.original) images.original(p.localId, TILE_PX) else images.photo(p.localId, TILE_PX)
+        value = full?.let { it to true } ?: images.thumb(p.localId, p.thumb)?.let { it to false }
     }
+    val image = picture?.first
     Box(modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center) {
-        image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().thumbSoftened(picture?.second == false)) }
             ?: Icon(if (p.file) Icons.Outlined.Description else Icons.Outlined.Image, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }

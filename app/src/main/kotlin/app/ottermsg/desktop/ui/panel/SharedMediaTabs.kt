@@ -79,6 +79,7 @@ import app.ottermsg.desktop.ui.main.ConversationModel
 import app.ottermsg.desktop.ui.main.EmptyState
 import app.ottermsg.desktop.ui.main.FileAction
 import app.ottermsg.desktop.ui.main.PhotoImages
+import app.ottermsg.desktop.ui.main.thumbSoftened
 import app.ottermsg.desktop.ui.main.PhotoViewer
 import app.ottermsg.desktop.ui.main.RiskyFileDialog
 import app.ottermsg.desktop.ui.main.fileAction
@@ -196,14 +197,17 @@ private fun PhotosTab(sections: List<Section<PhotoCell>>?, images: PhotoImages, 
 @Composable
 private fun PhotoTile(c: PhotoCell, images: PhotoImages, onClick: () -> Unit) {
     val compressed = c.item.kind == MediaItem.Kind.PHOTO
-    val image by produceState<ImageBitmap?>(null, c.item.localId, c.state, c.thumb) {
-        value = (if (compressed && c.state == FileState.READY) images.photo(c.item.localId, TILE_PX) else null) ?: images.thumb(c.item.localId, c.thumb)
+    val picture by produceState<Pair<ImageBitmap, Boolean>?>(null, c.item.localId, c.state, c.thumb) {
+        val full = if (c.state != FileState.READY) null else if (compressed) images.photo(c.item.localId, TILE_PX)
+            else images.original(c.item.localId, TILE_PX)
+        value = full?.let { it to true } ?: images.thumb(c.item.localId, c.thumb)?.let { it to false }
     }
+    val image = picture?.first
     val scrim = Color.Black.copy(alpha = SCRIM)
     val label = listOf(stringResource(Res.string.media_photo), c.date, c.sender ?: stringResource(Res.string.media_you)).joinToString(", ")
     Box(Modifier.aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant).testTag("media_photo_${c.item.localId}")
         .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }) {
-        image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().thumbSoftened(picture?.second == false)) }
             ?: Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.Center))
         if (!compressed) Text(stringResource(Res.string.media_original), style = MaterialTheme.typography.bodySmall, color = Color.White,
             modifier = Modifier.align(Alignment.TopStart).padding(Dimens.s4).background(scrim, RoundedCornerShape(Dimens.s4))

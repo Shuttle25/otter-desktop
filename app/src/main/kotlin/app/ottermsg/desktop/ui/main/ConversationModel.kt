@@ -592,6 +592,7 @@ class ConversationModel(
     suspend fun photo(localId: Long, maxPx: Int): ImageBitmap? = media.photo(localId, maxPx)
     fun photoCorrupt(localId: Long): Boolean = media.corrupt(localId)
     suspend fun thumb(localId: Long, bytes: ByteArray?): ImageBitmap? = media.thumb(localId, bytes)
+    suspend fun original(localId: Long, maxPx: Int): ImageBitmap? = media.original(localId, maxPx)
 
     companion object {
         const val DRAFT_DEBOUNCE_MS = 500L

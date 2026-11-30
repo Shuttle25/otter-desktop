@@ -313,7 +313,12 @@ private fun InvitePage(model: SettingsModel, onBack: () -> Unit) {
                     }
                     Text(stringResource(Res.string.invite_validity), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    CopyButton(i.link, stringResource(Res.string.invite_copy), tag = "invite_copy")
+                    // a full-width button like the other pages' main action (a TextButton sat indented off the text column)
+                    val clipboard = LocalClipboardManager.current
+                    var copied by remember { mutableStateOf(false) }
+                    LaunchedEffect(copied) { if (copied) { delay(2_000); copied = false } }
+                    PrimaryButton(stringResource(if (copied) Res.string.settings_copied else Res.string.invite_copy),
+                        { clipboard.setText(AnnotatedString(i.link)); copied = true }, modifier = Modifier.testTag("invite_copy"))
                 }
                 is InviteUi.Failed -> {
                     Text(stringResource(if (i.noRights) Res.string.invite_no_rights else Res.string.invite_error),

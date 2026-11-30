@@ -121,6 +121,7 @@ fun Conversation(
             override suspend fun photo(localId: Long, maxPx: Int) = model.photo(localId, maxPx)
             override fun corrupt(localId: Long) = model.photoCorrupt(localId)
             override suspend fun thumb(localId: Long, bytes: ByteArray?) = model.thumb(localId, bytes)
+            override suspend fun original(localId: Long, maxPx: Int) = model.original(localId, maxPx)
         }
     }
     val actions = remember(model) {

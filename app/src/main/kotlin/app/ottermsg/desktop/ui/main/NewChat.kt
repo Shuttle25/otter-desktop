@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,7 +68,7 @@ fun NewChat(model: NewChatModel, scope: CoroutineScope, onBack: () -> Unit, onOp
     Column(Modifier.fillMaxSize()) {
         OtterTopBar(stringResource(Res.string.newchat_title), onBack = onBack)
         OutlinedTextField(s.query, model::onQuery, singleLine = true,
-            label = { Text(stringResource(Res.string.newchat_search)) },
+            label = { Text(stringResource(Res.string.newchat_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.s12, vertical = Dimens.s8).focusRequester(focus)
                 .testTag("newchat_search").onPreviewKeyEvent { e ->

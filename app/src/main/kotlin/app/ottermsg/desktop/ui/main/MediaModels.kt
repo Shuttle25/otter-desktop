@@ -119,6 +119,8 @@ interface ConversationMedia {
     fun corrupt(localId: Long): Boolean = false
     /** Message [localId]'s sender thumbnail [bytes], decoded (cached per message). */
     suspend fun thumb(localId: Long, bytes: ByteArray?): ImageBitmap? = null
+    /** An original photo (FILE «Без сжатия») that is here, decoded at about [maxPx] and upright; null otherwise. */
+    suspend fun original(localId: Long, maxPx: Int): ImageBitmap? = null
     /** Decrypts file [localId] into the private open folder and opens it with the system's app. */
     suspend fun openFile(localId: Long): Boolean = false
     suspend fun saveFile(localId: Long): File? = null

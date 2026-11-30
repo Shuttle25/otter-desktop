@@ -3,6 +3,7 @@ package app.ottermsg.desktop.ui.main
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -170,19 +171,24 @@ fun PhotoSheet(p: PendingPhoto, initialCaption: String, original: Boolean, sendi
         title = { Text(stringResource(Res.string.attach_photo)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.s12)) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 360.dp).clip(RoundedCornerShape(PhotoRadius))
-                    .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                    preview?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.heightIn(max = 360.dp)) }
-                        ?: Text(p.file.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(Dimens.s16))
-                    if (onEdit != null && d != null) {
-                        val cd = stringResource(Res.string.photo_edit_cd)
-                        Surface(onClick = { editing = true }, enabled = !sending, shape = CircleShape, color = Color.Black.copy(alpha = 0.55f),
-                            contentColor = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(Dimens.s8).testTag("photo_edit")
-                                .semantics(mergeDescendants = true) { contentDescription = cd }) {
-                            Row(Modifier.padding(horizontal = Dimens.s12, vertical = Dimens.s8), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.s8)) {
-                                Icon(Icons.Outlined.Crop, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(stringResource(Res.string.photo_edit), style = MaterialTheme.typography.labelLarge)
+                // the picture at its own aspect, rounded, centred (no letterbox bars); «Изменить» on its corner
+                Box(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = SHEET_PREVIEW_MAX), contentAlignment = Alignment.Center) {
+                    Box(Modifier.widthIn(min = SHEET_PREVIEW_MIN_W).clip(RoundedCornerShape(PhotoRadius))
+                        .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                        preview?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit,
+                            modifier = Modifier.heightIn(max = SHEET_PREVIEW_MAX).aspectRatio(it.width.toFloat() / it.height.coerceAtLeast(1))
+                                .testTag("photo_preview")) }
+                            ?: Text(p.file.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(Dimens.s16))
+                        if (onEdit != null && d != null) {
+                            val cd = stringResource(Res.string.photo_edit_cd)
+                            Surface(onClick = { editing = true }, enabled = !sending, shape = CircleShape, color = Color.Black.copy(alpha = 0.55f),
+                                contentColor = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(Dimens.s8).testTag("photo_edit")
+                                    .semantics(mergeDescendants = true) { contentDescription = cd }) {
+                                Row(Modifier.padding(horizontal = Dimens.s12, vertical = Dimens.s8), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.s8)) {
+                                    Icon(Icons.Outlined.Crop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text(stringResource(Res.string.photo_edit), style = MaterialTheme.typography.labelLarge)
+                                }
                             }
                         }
                     }
@@ -193,7 +199,8 @@ fun PhotoSheet(p: PendingPhoto, initialCaption: String, original: Boolean, sendi
                     maxLines = 4, modifier = Modifier.fillMaxWidth().testTag("photo_caption"))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s12)) {
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(Res.string.photo_original), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(Res.string.photo_original), style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface)
                         Text(stringResource(Res.string.photo_original_hint), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -209,6 +216,10 @@ fun PhotoSheet(p: PendingPhoto, initialCaption: String, original: Boolean, sendi
         dismissButton = { TextButton(onClick = onCancel, enabled = !sending) { Text(stringResource(Res.string.conv_cancel)) } },
     )
 }
+
+private val SHEET_PREVIEW_MAX = 360.dp
+/** Narrow pictures keep room for «Изменить» (the rest of the width shows the surface behind). */
+private val SHEET_PREVIEW_MIN_W = 200.dp
 
 /** D159: the sheet's decoded photo ([OrientedPhoto]) and the same picture for Compose (the editor's preview). */
 private class OrientedPreview(val photo: OrientedPhoto, val bitmap: ImageBitmap)

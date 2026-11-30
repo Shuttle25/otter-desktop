@@ -24,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -45,6 +44,8 @@ interface PhotoImages {
     suspend fun photo(localId: Long, maxPx: Int): ImageBitmap?
     fun corrupt(localId: Long): Boolean
     suspend fun thumb(localId: Long, bytes: ByteArray?): ImageBitmap?
+    /** An original photo sent as a file, decoded from the file itself once it is here (null before). */
+    suspend fun original(localId: Long, maxPx: Int): ImageBitmap? = null
 }
 
 object NoPhotoImages : PhotoImages {
@@ -90,7 +91,7 @@ fun PhotoContent(localId: Long, p: PhotoUi?, width: Dp, images: PhotoImages, onD
         .testTag("photo_$localId"), contentAlignment = Alignment.Center) {
         image?.let {
             Image(it, contentDescription = stringResource(Res.string.photo_label), contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().then(if (!full) Modifier.blur(8.dp) else Modifier))
+                modifier = Modifier.fillMaxSize().thumbSoftened(!full))
         }
         when (state) {
             PhotoState.Uploading, PhotoState.Downloading -> Box(Modifier.size(48.dp).clip(RoundedCornerShape(24.dp))

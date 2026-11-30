@@ -108,8 +108,8 @@ data class AddMembersUi(val query: String = "", val contacts: List<PickContact> 
     val canAdd: Boolean get() = selectedCount > 0 && !busy
 }
 
-/** One of the 4 newest previews; [thumb] = the sender's small JPEG; [ready] = a compressed photo that is here. */
-data class PreviewUi(val localId: Long, val file: Boolean, val thumb: ByteArray?, val ready: Boolean)
+/** One of the 4 newest previews; [thumb] = the sender's small JPEG; [ready] = a photo that is here; [original] = sent «Без сжатия». */
+data class PreviewUi(val localId: Long, val file: Boolean, val thumb: ByteArray?, val ready: Boolean, val original: Boolean = false)
 
 /**
  * D149: the right panel of one conversation — the contact's profile or the group's info (members and the admin
@@ -154,13 +154,15 @@ class PanelModel(
 
     val previews: StateFlow<List<PreviewUi>> = combine(
         sharedSource.observeRecent(conversationId, PREVIEWS), media.photos(conversationId), media.files(conversationId),
-    ) { items, atts, files -> items.map { preview(it, atts[it.localId]?.thumb, files[it.localId]?.thumb, atts[it.localId]?.let { a -> photoState(a) }) } }
+    ) { items, atts, files -> items.map { preview(it, atts[it.localId]?.thumb, files[it.localId]?.thumb, atts[it.localId]?.let { a -> photoState(a) } ?: files[it.localId]?.state) } }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private fun preview(item: SharedItem, photoThumb: ByteArray?, fileThumb: ByteArray?, state: app.ottermsg.core.data.media.FileState?) =
         if (item is MediaItem && item.kind == MediaItem.Kind.PHOTO)
             PreviewUi(item.localId, file = false, thumb = photoThumb, ready = state == app.ottermsg.core.data.media.FileState.READY)
-        else PreviewUi(item.localId, file = item !is MediaItem, thumb = fileThumb, ready = false)
+        else if (item is MediaItem) PreviewUi(item.localId, file = false, thumb = fileThumb,
+            ready = state == app.ottermsg.core.data.media.FileState.READY, original = true)
+        else PreviewUi(item.localId, file = true, thumb = fileThumb, ready = false)
 
     /** The attachments tabs. */
     val shared = SharedMediaModel(conversationId, store, sharedSource, media, scope, zone, locale, clock)

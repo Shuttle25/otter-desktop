@@ -49,4 +49,28 @@ class PhotoPicturesTest {
         assertTrue(a === p.thumb(1, TestImages.jpeg(64, 48))) // same message: cached, the bytes aren't hashed again
         assertNull(p.thumb(2, null))
     }
+
+    /** «Без сжатия» files keep their EXIF orientation: the bubble's picture is decoded from the file and turned upright. */
+    @Test fun originalsAreDecodedFromTheFileAndTurnedUpright() = runBlocking {
+        val turned = TestImages.insertAfterApp0(TestImages.jpeg(300, 200), TestImages.exifApp1(listOf(TestImages.short(0x0112, 6))))
+        val p = PhotoPictures(open = { null }, io = Dispatchers.IO, openFile = { id -> if (id == 1L) turned.inputStream() else null })
+        val img = p.original(1, 800)!!
+        assertEquals(200, img.width); assertEquals(300, img.height) // 90° clockwise
+        assertTrue(img === p.original(1, 800)) // cached
+        assertNull(p.original(2, 800)) // not here: the bubble keeps the thumbnail
+        assertFalse(p.corrupt(1))
+    }
+
+    @Test fun readerStreamReadsTheWholePlaintext() {
+        val dir = java.nio.file.Files.createTempDirectory("rs").toFile()
+        try {
+            val key = ByteArray(32) { it.toByte() }; val blobKey = ByteArray(16) { 3 }
+            val plain = ByteArray(70_000) { (it * 7).toByte() }
+            val f = java.io.File(dir, "p0")
+            app.ottermsg.core.crypto.BlobCipher.encrypt(plain.inputStream(), f, key, blobKey)
+            val reader = app.ottermsg.core.data.media.MultiPartReader(listOf(app.ottermsg.core.data.media.MultiPartReader.Src(f, key, blobKey)), plain.size.toLong())
+            val got = app.ottermsg.desktop.files.ReaderStream(reader).use { it.readBytes() }
+            assertTrue(got.contentEquals(plain))
+        } finally { dir.deleteRecursively() }
+    }
 }
