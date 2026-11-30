@@ -20,6 +20,7 @@ import app.ottermsg.core.data.media.SharedMediaSource
 import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.data.messaging.MessageRepository
 import app.ottermsg.core.data.network.NetworkStatus
+import app.ottermsg.core.data.pins.PinStore
 import app.ottermsg.core.data.news.NewsRepository
 import app.ottermsg.core.data.profile.ProfileRepository
 import app.ottermsg.core.data.push.ActiveConversation
@@ -46,6 +47,8 @@ interface DesktopComponent {
     /** Task 8: `synced` keeps the no-chats state from flashing before the first directory sync. */
     fun directorySync(): DirectorySync
     fun groups(): GroupStore
+    /** D161: pinned messages of the open conversation. */
+    fun pins(): PinStore
     fun registrar(): Registrar
     fun restorer(): Restorer
     fun sharedMedia(): SharedMediaSource

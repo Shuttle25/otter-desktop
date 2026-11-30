@@ -72,6 +72,7 @@ import app.ottermsg.desktop.ui.panel.PanelModel
 import app.ottermsg.desktop.ui.panel.RightPanel
 import app.ottermsg.core.data.group.GroupStore
 import app.ottermsg.core.data.messaging.ConversationStore
+import app.ottermsg.core.data.pins.PinStore
 import app.ottermsg.core.data.push.ActiveConversation
 import app.ottermsg.core.data.push.AppVisibility
 import app.ottermsg.core.database.model.ConversationSummary
@@ -121,6 +122,8 @@ class MainDeps(
     val shared: SharedMediaSource = SharedMediaSource.NONE,
     /** Task 11: Settings (the ⚙ button shows only with them). */
     val settings: SettingsDeps? = null,
+    /** D161: pinned messages. */
+    val pins: PinStore = PinStore.NONE,
 )
 
 /** [ChatSource] over the engine graph. */
@@ -136,7 +139,7 @@ class EngineChatSource(private val c: DesktopComponent) : ChatSource {
 fun mainDeps(c: DesktopComponent, prefs: DesktopPrefs): MainDeps {
     val media = EngineMedia.of(c)
     return MainDeps(EngineChatSource(c), c.conversations(), c.personFinder(), c.groups(), c.activeConversation(), c.appVisibility(),
-        media = media, shared = c.sharedMedia(), settings = settingsDeps(c, media, prefs))
+        media = media, shared = c.sharedMedia(), settings = settingsDeps(c, media, prefs), pins = c.pins())
 }
 
 const val CONNECTING_GRACE_MS = 2_000L
@@ -299,7 +302,8 @@ fun MainContent(
     // created with the selection (no «Выберите чат» frame in between); its coroutines start in the effect, not during
     // composition, and stop when the selection changes
     val conv = remember(selected, deps) {
-        selected?.let { ConversationModel(it, deps.store, scope, deps.active, deps.io, media = deps.media, work = work, autoStart = false) }
+        selected?.let { ConversationModel(it, deps.store, scope, deps.active, deps.io, media = deps.media, work = work, autoStart = false,
+            pins = deps.pins) }
     }
     DisposableEffect(conv) {
         conv?.start()

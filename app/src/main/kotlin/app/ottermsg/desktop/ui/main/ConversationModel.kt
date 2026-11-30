@@ -8,6 +8,8 @@ import app.ottermsg.desktop.files.PathPickedFile
 import app.ottermsg.core.data.messaging.ConversationStore
 import app.ottermsg.core.data.messaging.GroupView
 import app.ottermsg.core.data.news.NewsText
+import app.ottermsg.core.data.pins.PinRepository
+import app.ottermsg.core.data.pins.PinStore
 import app.ottermsg.core.data.push.ActiveConversation
 import androidx.compose.ui.graphics.ImageBitmap
 import app.ottermsg.core.database.entity.AttachmentEntity
@@ -16,6 +18,7 @@ import app.ottermsg.core.database.entity.LiveLocationEntity
 import app.ottermsg.core.database.entity.ConversationEntity
 import app.ottermsg.core.database.entity.ConversationType
 import app.ottermsg.core.database.entity.MessageEntity
+import app.ottermsg.core.database.entity.PinEntity
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.proto.v1.GroupEvent
 import kotlinx.coroutines.CoroutineDispatcher
@@ -83,8 +86,13 @@ data class MessageUi(
     /** kind = FILE: the shared file's name ("" when unreadable); [text] is the caption; [file] null until its parts are read. */
     val fileName: String? = null,
     val file: FileUi? = null,
+    /** kind = SYSTEM_PIN (D161): «… закрепил(а) «…»»; a silent event line. */
+    val pinLine: PinLineUi? = null,
+    /** D161: the menu offers «Закрепить» / «Открепить» (text, photo, file, location; news only in the news chat). */
+    val pinnable: Boolean = false,
 ) {
-    val isEvent: Boolean get() = event != null || resetName != null || call != null || memberNote != null || keyChangedName != null
+    val isEvent: Boolean get() = event != null || resetName != null || call != null || memberNote != null || keyChangedName != null ||
+        pinLine != null
 }
 
 data class CallLineUi(val outcome: Int, val durationS: Long)
@@ -130,7 +138,12 @@ data class ConversationUi(
     val peerRekeying: Boolean = false,
     val muted: Boolean = false,
     val unread: Int = 0,
+    /** D161: visible pins, newest first (the strip, the menu's «Открепить»). */
+    val pins: List<PinUi> = emptyList(),
 ) {
+    /** D161: pins can be shared here («У всех» / «У обоих»); else every pin is only on this device. */
+    val canSharePins: Boolean get() = !isNews && canWrite
+
     fun nameOf(id: ByteArray): String = names[id.hex()] ?: "?"
 }
 
@@ -140,7 +153,9 @@ fun conversationUi(
     zone: ZoneId, language: String, revoked: Set<String> = emptySet(), rekeying: Set<String> = emptySet(),
     photos: Map<Long, AttachmentEntity> = emptyMap(), files: Map<Long, FileUi> = emptyMap(),
     live: Map<String, LiveLocationEntity> = emptyMap(), now: Long = 0,
+    pins: List<PinEntity> = emptyList(),
 ): ConversationUi {
+    val byMessageId = msgs.associateBy { it.messageId.hex() }
     val title = conv?.title.orEmpty()
     val names = contacts.associate { it.userId.hex() to it.displayName }
     val isGroup = conv?.groupId != null
@@ -173,16 +188,20 @@ fun conversationUi(
             location = it.kind == MessageKind.LOCATION,
             loc = if (it.kind == MessageKind.LOCATION) LocationMapping.ui(it.systemData, live[it.messageId.hex()], now, zone) else null,
             fileName = if (it.kind == MessageKind.FILE) FileReaders.share(it)?.name.orEmpty() else null,
-            file = if (it.kind == MessageKind.FILE) files[it.localId] else null)
+            file = if (it.kind == MessageKind.FILE) files[it.localId] else null,
+            pinLine = if (it.kind == MessageKind.SYSTEM_PIN) pinLine(it, byMessageId, names[it.senderId.hex()] ?: title) else null,
+            pinnable = it.kind in PinRepository.PINNABLE && (it.kind != MessageKind.NEWS || isNews))
     }
     return ConversationUi(true, title, conv?.peerUserId ?: conv?.groupId ?: ByteArray(0), groupMessages(list, zone),
         msgs.lastOrNull { !it.outgoing && it.kind != MessageKind.SYSTEM_GROUP && it.kind != MessageKind.SYSTEM_RESET &&
-            it.kind != MessageKind.SYSTEM_MEMBER && it.kind != MessageKind.SYSTEM_KEY_CHANGED }?.localId,
+            it.kind != MessageKind.SYSTEM_MEMBER && it.kind != MessageKind.SYSTEM_KEY_CHANGED &&
+            it.kind != MessageKind.SYSTEM_PIN }?.localId,
         isGroup = isGroup, family = group?.group?.family == true, memberCount = group?.members?.size ?: 0,
         canWrite = conv != null && !isNews && !peerRevoked && (!isGroup || group?.group?.iAmMember == true),
         me = me, names = names, isNews = isNews,
         peerRemoved = peerRevoked && !peerRekeying, peerRekeying = peerRekeying,
-        muted = conv?.muted == true, unread = conv?.unread ?: 0)
+        muted = conv?.muted == true, unread = conv?.unread ?: 0,
+        pins = pinUis(pins, msgs, names, isGroup, title))
 }
 
 /** A photo waiting in the send sheet; [temp] = Otter's own copy (a pasted image), deleted once sent or dropped. */
@@ -210,6 +229,8 @@ class ConversationModel(
     private val clock: () -> Long = System::currentTimeMillis,
     private val work: AppWork = AppWork(parent),
     autoStart: Boolean = true,
+    /** D161: pinned messages. */
+    private val pins: PinStore = PinStore.NONE,
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     /** Quit writes the unsaved draft before the engine stops (registered by [start]). */
@@ -217,7 +238,7 @@ class ConversationModel(
     private var started = false
 
     private class Parts(val conv: ConversationEntity?, val msgs: List<MessageEntity>, val group: GroupView?,
-                        val contacts: List<ContactEntity>, val me: ByteArray)
+                        val contacts: List<ContactEntity>, val me: ByteArray, val pins: List<PinEntity>)
 
     private class MediaParts(val photos: Map<Long, AttachmentEntity>, val files: Map<Long, FileUi>,
                              val live: Map<String, LiveLocationEntity>, val now: Long)
@@ -232,12 +253,15 @@ class ConversationModel(
 
     private val uiFlow: Flow<ConversationUi> = combine(
         combine(store.observeConversation(conversationId), store.observeMessages(conversationId), store.observeGroup(conversationId),
-            store.observeContacts(), flow { emit(runCatching { withContext(io) { store.myId() } }.getOrDefault(ByteArray(0))) },
-        ) { conv, msgs, group, contacts, me -> Parts(conv, msgs, group, contacts, me) },
+            store.observeContacts(),
+            combine(flow { emit(runCatching { withContext(io) { store.myId() } }.getOrDefault(ByteArray(0))) },
+                pins.observe(conversationId)) { me, rows -> me to rows },
+        ) { conv, msgs, group, contacts, (me, pins) -> Parts(conv, msgs, group, contacts, me, pins) },
         store.observeRevokedIds(), store.observeRekeyingIds(),
         combine(media.photos(conversationId), media.files(conversationId), liveNow) { ph, f, (live, now) -> MediaParts(ph, f, live, now) },
     ) { p, rev, rekeying, mp ->
-        conversationUi(p.conv, p.msgs, p.group, p.contacts, p.me, zone, language(), rev, rekeying, mp.photos, mp.files, mp.live, mp.now)
+        conversationUi(p.conv, p.msgs, p.group, p.contacts, p.me, zone, language(), rev, rekeying, mp.photos, mp.files, mp.live, mp.now,
+            p.pins)
     }
     private val _ui = MutableStateFlow(ConversationUi())
     val ui: StateFlow<ConversationUi> = _ui
@@ -521,6 +545,35 @@ class ConversationModel(
         highlightJob?.cancel()
         highlightJob = scope.launch { delay(HIGHLIGHT_MS); if (_highlight.value == localId) _highlight.value = null }
     }
+
+    // ---- pinned messages (D161) ----
+    private val _pinIndex = MutableStateFlow(0)
+    /** The strip's pin (index into [ConversationUi.pins], newest = 0). */
+    val pinIndex: StateFlow<Int> = _pinIndex
+
+    /** Pins message [localId] here, or for everyone when [shared]; in [work], like sends. */
+    fun pin(localId: Long, shared: Boolean) = pinChange("pin") { pins.pin(localId, shared) }
+
+    /** Unpins message [localId]; a shared pin with [everyone] = false is only hidden here. */
+    fun unpin(localId: Long, everyone: Boolean) = pinChange("unpin") { pins.unpin(localId, everyone) }
+
+    private fun pinChange(what: String, change: suspend () -> Boolean) {
+        work.launch {
+            try { withContext(io) { change() } } catch (e: Exception) { log.log(Level.WARNING, "$what failed: ${e.javaClass.simpleName}") }
+        }
+    }
+
+    /** The local id the strip shows now, advancing the strip to the next older pin (cycles); null: no pins. */
+    private fun nextPin(): Long? {
+        val list = _ui.value.pins
+        if (list.isEmpty()) return null
+        val i = _pinIndex.value.mod(list.size)
+        _pinIndex.value = (i + 1) % list.size
+        return list[i].localId
+    }
+
+    /** A click on the strip: the chat jumps to that pin's message ([showInChat]) and the strip shows the next older one. */
+    fun onPinStripTap() { nextPin()?.let { showInChat(it) } }
 
     suspend fun photo(localId: Long, maxPx: Int): ImageBitmap? = media.photo(localId, maxPx)
     fun photoCorrupt(localId: Long): Boolean = media.corrupt(localId)
