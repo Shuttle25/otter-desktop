@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toAwtImage
@@ -31,6 +32,9 @@ import app.ottermsg.core.database.model.MessageStatus
 import app.ottermsg.desktop.ui.lock.LockGate
 import app.ottermsg.desktop.ui.lock.LockModel
 import app.ottermsg.desktop.ui.main.ANNA
+import app.ottermsg.desktop.ui.main.AVATAR_PHOTO_TAG
+import app.ottermsg.desktop.ui.main.AvatarPhotos
+import app.ottermsg.desktop.ui.main.LocalAvatarPhotos
 import app.ottermsg.desktop.ui.main.ConversationMedia
 import app.ottermsg.desktop.ui.main.FakeChatSource
 import app.ottermsg.desktop.ui.main.FakeConversationStore
@@ -147,6 +151,16 @@ class ScreenshotsTest {
         content { PhotoEditor(picture(14), fullWidth = 4000, fullHeight = 3000, initial = PhotoEdit(), onCancel = {}, onDone = {}) }
         waitFor("photo_editor_frame")
         onNodeWithText("1:1").performClick()
+    }
+
+    /** D162: a contact's profile photo in the chat list (Anna); the others keep their initials or art. */
+    @Test fun chatListPhoto() = shoot("chat-list-photo") {
+        val photos = object : AvatarPhotos {
+            override fun small(userId: ByteArray): ImageBitmap? = if (userId.contentEquals(ByteArray(16) { 1 })) picture(3) else null
+        }
+        content { CompositionLocalProvider(LocalAvatarPhotos provides photos) { MainContent(chatDeps(), scope, onQuit = {}, focused = true) } }
+        waitFor("chat_row_1")
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag(AVATAR_PHOTO_TAG), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun settingsRoot() = shoot("settings") {

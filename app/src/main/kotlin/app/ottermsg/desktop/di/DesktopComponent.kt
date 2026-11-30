@@ -2,6 +2,7 @@ package app.ottermsg.desktop.di
 
 import app.ottermsg.core.data.account.AccountRepository
 import app.ottermsg.core.data.account.SeedVault
+import app.ottermsg.core.data.avatar.AvatarRepository
 import app.ottermsg.core.data.backup.BackupManager
 import app.ottermsg.core.data.backup.Restorer
 import app.ottermsg.core.data.di.ApplicationScope
@@ -49,6 +50,8 @@ interface DesktopComponent {
     fun groups(): GroupStore
     /** D161: pinned messages of the open conversation. */
     fun pins(): PinStore
+    /** D162: stored profile photos (mine and contacts'). */
+    fun avatars(): AvatarRepository
     fun registrar(): Registrar
     fun restorer(): Restorer
     fun sharedMedia(): SharedMediaSource

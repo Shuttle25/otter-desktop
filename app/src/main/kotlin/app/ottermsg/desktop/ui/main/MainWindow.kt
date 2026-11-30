@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -191,8 +192,15 @@ fun MainWindow(component: DesktopComponent, work: AppWork, onQuit: () -> Unit, p
     val focusedNow by rememberUpdatedState(focused)
     // D155: hidden in the tray = away (the lock's timeout runs), at once and without a frame
     if (shell != null) LaunchedEffect(lock, shell) { shell.shown.collect { lock.setVisible(it && focusedNow) } }
-    LockGate(lock, focused, onQuit) { onLock ->
-        MainContent(deps, work.scope, onQuit, focused = focused, work = work, onLock = onLock, opener = shell?.opener, shown = shell?.shown)
+    // D162: profile photos for every person avatar, decoded off the UI thread and applied on it
+    val photos = remember(component) {
+        DesktopAvatarPhotos(component.avatars().observePhotos(), component.appScope(), Dispatchers.Default, Dispatchers.Main)
+    }
+    DisposableEffect(photos) { onDispose { photos.close() } }
+    CompositionLocalProvider(LocalAvatarPhotos provides photos) {
+        LockGate(lock, focused, onQuit) { onLock ->
+            MainContent(deps, work.scope, onQuit, focused = focused, work = work, onLock = onLock, opener = shell?.opener, shown = shell?.shown)
+        }
     }
 }
 
