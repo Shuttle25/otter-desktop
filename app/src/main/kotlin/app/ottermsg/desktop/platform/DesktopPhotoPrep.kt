@@ -110,29 +110,8 @@ class DesktopPhotoPrep : PhotoPrep {
         }
     }
 
-    /** Lossless clockwise rotation by 0/90/180/270 degrees. */
-    private fun rotate(b: BufferedImage, degrees: Int): BufferedImage {
-        if (degrees == 0) return b
-        val w = b.width; val h = b.height
-        val src = b.getRGB(0, 0, w, h, null, 0, w)
-        val turned = degrees != 180
-        val dw = if (turned) h else w; val dh = if (turned) w else h
-        val dst = IntArray(w * h)
-        for (y in 0 until h) for (x in 0 until w) {
-            val (dx, dy) = when (degrees) { 90 -> (h - 1 - y) to x; 180 -> (w - 1 - x) to (h - 1 - y); else -> y to (w - 1 - x) }
-            dst[dy * dw + dx] = src[y * w + x]
-        }
-        return BufferedImage(dw, dh, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, dw, dh, dst, 0, dw) }
-    }
-
-    /** Left↔right mirror. */
-    private fun mirror(b: BufferedImage): BufferedImage {
-        val w = b.width; val h = b.height
-        val src = b.getRGB(0, 0, w, h, null, 0, w)
-        val dst = IntArray(w * h)
-        for (y in 0 until h) for (x in 0 until w) dst[y * w + (w - 1 - x)] = src[y * w + x]
-        return BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, w, h, dst, 0, w) }
-    }
+    private fun rotate(b: BufferedImage, degrees: Int) = EditedImages.rotate(b, degrees)
+    private fun mirror(b: BufferedImage) = EditedImages.mirror(b)
 
     /** Long edge ≤ [maxEdge], never up; bilinear halving steps then one final step keep the quality of a box filter. */
     private fun scaleDown(b: BufferedImage, maxEdge: Int): BufferedImage {

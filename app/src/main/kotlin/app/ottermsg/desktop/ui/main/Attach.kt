@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -21,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,14 +36,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.ottermsg.core.data.media.FileNames
+import app.ottermsg.core.data.media.PhotoEdit
+import app.ottermsg.desktop.platform.EditedImages
+import app.ottermsg.desktop.platform.OrientedPhoto
 import app.ottermsg.desktop.platform.PhotoDecoder
 import app.ottermsg.desktop.res.Res
 import app.ottermsg.desktop.res.*
@@ -132,14 +141,27 @@ fun clipboardFiles(): List<File>? = runCatching { transferFiles(Toolkit.getDefau
 
 /**
  * The photo sheet (the phone's PhotoPreview): the picture, a caption and «Без сжатия» (off by default; on sends the
- * original as a file without location and camera details).
+ * original as a file without location and camera details). D159: «Изменить» opens the [PhotoEditor]; the picture
+ * shows [edit] applied, with «Изменено» under it; [onEdit] gets the editor's result (null for no change).
  */
 @Composable
 fun PhotoSheet(p: PendingPhoto, initialCaption: String, original: Boolean, sending: Boolean,
-               onOriginal: (Boolean) -> Unit, onSend: (String) -> Unit, onCancel: () -> Unit) {
+               onOriginal: (Boolean) -> Unit, onSend: (String) -> Unit, onCancel: () -> Unit,
+               edit: PhotoEdit? = null, onEdit: ((PhotoEdit?) -> Unit)? = null) {
     var caption by remember(p) { mutableStateOf(initialCaption) }
-    val preview by produceState<ImageBitmap?>(null, p.file) {
-        value = withContext(Dispatchers.IO) { PhotoDecoder.decode(p.file, 720)?.toComposeImageBitmap() }
+    var editing by remember(p) { mutableStateOf(false) }
+    val decoded by produceState<OrientedPreview?>(null, p.file) { value = withContext(Dispatchers.IO) { orientedPreview(p.file) } }
+    // the picture as it will be sent
+    val preview by produceState<ImageBitmap?>(null, decoded, edit) {
+        val d = decoded
+        value = if (d == null) null else if (edit == null) d.bitmap
+            else withContext(Dispatchers.Default) { EditedImages.edited(d.photo.image, edit).toComposeImageBitmap() }
+    }
+    val d = decoded
+    if (editing && d != null && onEdit != null) {
+        PhotoEditor(d.bitmap, d.photo.fullWidth, d.photo.fullHeight, edit ?: PhotoEdit(), onCancel = { editing = false },
+            onDone = { onEdit(it.takeUnless { e -> e.isIdentity }); editing = false })
+        return
     }
     AlertDialog(
         onDismissRequest = { if (!sending) onCancel() },
@@ -152,7 +174,21 @@ fun PhotoSheet(p: PendingPhoto, initialCaption: String, original: Boolean, sendi
                     .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                     preview?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.heightIn(max = 360.dp)) }
                         ?: Text(p.file.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(Dimens.s16))
+                    if (onEdit != null && d != null) {
+                        val cd = stringResource(Res.string.photo_edit_cd)
+                        Surface(onClick = { editing = true }, enabled = !sending, shape = CircleShape, color = Color.Black.copy(alpha = 0.55f),
+                            contentColor = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(Dimens.s8).testTag("photo_edit")
+                                .semantics(mergeDescendants = true) { contentDescription = cd }) {
+                            Row(Modifier.padding(horizontal = Dimens.s12, vertical = Dimens.s8), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.s8)) {
+                                Icon(Icons.Outlined.Crop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(stringResource(Res.string.photo_edit), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
                 }
+                if (edit != null) Text(stringResource(Res.string.photo_edited), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("photo_edited"))
                 OutlinedTextField(caption, { caption = it }, label = { Text(stringResource(Res.string.attach_caption)) },
                     maxLines = 4, modifier = Modifier.fillMaxWidth().testTag("photo_caption"))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s12)) {
@@ -173,6 +209,12 @@ fun PhotoSheet(p: PendingPhoto, initialCaption: String, original: Boolean, sendi
         dismissButton = { TextButton(onClick = onCancel, enabled = !sending) { Text(stringResource(Res.string.conv_cancel)) } },
     )
 }
+
+/** D159: the sheet's decoded photo ([OrientedPhoto]) and the same picture for Compose (the editor's preview). */
+private class OrientedPreview(val photo: OrientedPhoto, val bitmap: ImageBitmap)
+
+private fun orientedPreview(file: File): OrientedPreview? =
+    PhotoDecoder.decodeOriented(file)?.let { OrientedPreview(it, it.image.toComposeImageBitmap()) }
 
 /** The file sheet: name, «size · EXT», a caption. */
 @Composable

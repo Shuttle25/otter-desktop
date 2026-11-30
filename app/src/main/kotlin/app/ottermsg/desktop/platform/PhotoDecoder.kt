@@ -52,6 +52,23 @@ object PhotoDecoder {
         }
     }.getOrNull()
 
+    /**
+     * D159: the editor's picture of a local photo — decoded with the same bounds at about [maxPx] (the phone's 2048),
+     * turned by its EXIF orientation as it will be sent — plus the oriented full size. Null when it can't be decoded.
+     */
+    fun decodeOriented(file: File, maxPx: Int = EDITOR_PX): OrientedPhoto? = runCatching {
+        val (raw, size) = ImageFiles.withReader(file) { r ->
+            val w = r.getWidth(0); val h = r.getHeight(0)
+            val sample = PhotoReaders.sampleFor(w, h, maxPx) ?: return@withReader null
+            r.read(0, r.defaultReadParam.apply { if (sample > 1) setSourceSubsampling(sample, sample, 0, 0) }) to (w to h)
+        } ?: return null
+        val degrees = ImageFiles.rotationDegrees(ImageFiles.orientation(file))
+        val turned = degrees == 90 || degrees == 270
+        OrientedPhoto(EditedImages.rotate(raw, degrees), if (turned) size.second else size.first, if (turned) size.first else size.second)
+    }.getOrNull()
+
+    const val EDITOR_PX = 2048
+
     /** The sender's thumbnail (its header can claim any size): bounded like a photo. */
     fun thumb(bytes: ByteArray?): BufferedImage? = bytes?.let { decode(it, PhotoReaders.THUMB_MAX_PX) }
 
@@ -65,6 +82,9 @@ object PhotoDecoder {
         } finally { reader.dispose() }
     }
 }
+
+/** D159: [image] = the photo as it will be sent (EXIF orientation applied), subsampled; [fullWidth]×[fullHeight] = its oriented full size. */
+class OrientedPhoto(val image: BufferedImage, val fullWidth: Int, val fullHeight: Int)
 
 /** A small memory-only LRU of decoded pictures, bounded by their pixel bytes. */
 class ImageLru<K : Any, V : Any>(private val maxBytes: Long, private val sizeOf: (V) -> Long) {

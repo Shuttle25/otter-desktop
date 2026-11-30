@@ -38,6 +38,8 @@ import app.ottermsg.desktop.ui.main.FakeGroupStore
 import app.ottermsg.desktop.ui.main.FakePersonFinder
 import app.ottermsg.desktop.ui.main.MainContent
 import app.ottermsg.desktop.ui.main.MainDeps
+import app.ottermsg.desktop.ui.main.PhotoEditor
+import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.desktop.ui.main.FakePins
 import app.ottermsg.desktop.ui.main.pinLineMsg
 import app.ottermsg.desktop.ui.main.pinRow
@@ -138,6 +140,13 @@ class ScreenshotsTest {
         openChat()
         waitFor("pin_strip")
         waitFor("bubble_15")
+    }
+
+    /** D159: the photo editor over the window, 1:1 chosen. */
+    @Test fun photoEditor() = shoot("photo-editor", wholeScene = true) {
+        content { PhotoEditor(picture(14), fullWidth = 4000, fullHeight = 3000, initial = PhotoEdit(), onCancel = {}, onDone = {}) }
+        waitFor("photo_editor_frame")
+        onNodeWithText("1:1").performClick()
     }
 
     @Test fun settingsRoot() = shoot("settings") {

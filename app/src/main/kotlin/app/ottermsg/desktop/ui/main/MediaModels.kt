@@ -5,6 +5,7 @@ import app.ottermsg.core.crypto.BlobCipher
 import app.ottermsg.core.data.location.UpdatePolicy
 import app.ottermsg.core.data.media.DownloadResult
 import app.ottermsg.core.data.media.FileUi
+import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.core.data.media.PickedFile
 import app.ottermsg.core.data.media.SendFileResult
 import app.ottermsg.core.database.entity.AttachmentEntity
@@ -88,6 +89,8 @@ sealed interface FileEvent {
     data object Unreadable : FileEvent
     data object NotMember : FileEvent
     data object PhotoUnreadable : FileEvent
+    /** D159: an edited photo couldn't be rendered; the sheet stays open. */
+    data object EditFailed : FileEvent
     data object NoApp : FileEvent
     data class Saved(val name: String) : FileEvent
     data object SaveFailed : FileEvent
@@ -121,7 +124,8 @@ interface ConversationMedia {
     suspend fun saveFile(localId: Long): File? = null
     suspend fun savePhoto(localId: Long): File? = null
     suspend fun sendFile(conversationId: Long, file: PickedFile, caption: String): Pair<SendFileResult, Long?> = SendFileResult.NotAllowed to null
-    suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> =
+    /** «Без сжатия» (D147); a non-null [edit] (D159) is rendered by the engine and never asks NeedsChoice. */
+    suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean, edit: PhotoEdit? = null): Pair<SendFileResult, Long?> =
         SendFileResult.NotAllowed to null
     /**
      * A fresh file in the app's cache (Otter-owned): a pasted image, or the copy of a picked photo that the engine's

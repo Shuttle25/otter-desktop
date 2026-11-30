@@ -218,11 +218,13 @@ private fun AttachDialogs(model: ConversationModel) {
     val photo by model.pendingPhoto.collectAsState()
     val file by model.pendingFile.collectAsState()
     val original by model.photoOriginal.collectAsState()
+    val edit by model.photoEdit.collectAsState()
     val strip by model.stripChoice.collectAsState()
     val busy by model.attachSending.collectAsState()
     when {
         strip != null -> StripChoiceDialog(model::compressInstead, model::sendAsIs, model::dismissStripChoice)
-        photo != null -> PhotoSheet(photo!!, model.text.value, original, busy, model::setPhotoOriginal, model::sendPhoto, model::cancelPhoto)
+        photo != null -> PhotoSheet(photo!!, model.text.value, original, busy, model::setPhotoOriginal, model::sendPhoto, model::cancelPhoto,
+            edit = edit, onEdit = model::setPhotoEdit)
         file != null -> FileSheet(file!!, model.text.value, busy, model::sendFile, model::closeFileSheet)
     }
 }
@@ -233,6 +235,7 @@ suspend fun fileEventText(e: FileEvent): String = when (e) {
     FileEvent.Unreadable -> getString(Res.string.file_unreadable)
     FileEvent.NotMember -> getString(Res.string.file_not_member)
     FileEvent.PhotoUnreadable -> getString(Res.string.photo_unreadable)
+    FileEvent.EditFailed -> getString(Res.string.photo_edit_failed)
     FileEvent.NoApp -> getString(Res.string.file_no_app)
     is FileEvent.Saved -> getString(Res.string.saved_downloads, e.name)
     FileEvent.SaveFailed -> getString(Res.string.save_failed)

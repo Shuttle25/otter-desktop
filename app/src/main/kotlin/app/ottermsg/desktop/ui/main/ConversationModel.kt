@@ -3,6 +3,7 @@ package app.ottermsg.desktop.ui.main
 import app.ottermsg.core.data.media.DownloadResult
 import app.ottermsg.core.data.media.FileReaders
 import app.ottermsg.core.data.media.FileUi
+import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.core.data.media.SendFileResult
 import app.ottermsg.desktop.files.PathPickedFile
 import app.ottermsg.core.data.messaging.ConversationStore
@@ -383,6 +384,9 @@ class ConversationModel(
     private val _photoOriginal = MutableStateFlow(false)
     /** «Без сжатия» in the photo sheet: off for every new photo. */
     val photoOriginal: StateFlow<Boolean> = _photoOriginal
+    private val _photoEdit = MutableStateFlow<PhotoEdit?>(null)
+    /** D159: the editor's crop/turn/mirror for the photo in the sheet; null = unedited (every new photo starts so). */
+    val photoEdit: StateFlow<PhotoEdit?> = _photoEdit
     private val _stripChoice = MutableStateFlow<String?>(null)
     /** The caption of an original photo whose format can't be cleaned: «Сжать» / «Отправить как есть» / «Отмена». */
     val stripChoice: StateFlow<String?> = _stripChoice
@@ -401,6 +405,7 @@ class ConversationModel(
     fun pickPhoto(file: File, temp: Boolean = false) {
         dropTemp(_pendingPhoto.value?.takeIf { it.file != file })
         _photoOriginal.value = false
+        _photoEdit.value = null
         _pendingPhoto.value = PendingPhoto(file, temp)
     }
 
@@ -422,7 +427,13 @@ class ConversationModel(
 
     fun setPhotoOriginal(on: Boolean) { _photoOriginal.value = on }
 
-    /** «Отправить» in the photo sheet: one send at a time, sealed in [parent] so closing the chat doesn't lose it. */
+    /** D159: the editor's «Готово»; an identity edit means none. */
+    fun setPhotoEdit(e: PhotoEdit?) { _photoEdit.value = e?.takeUnless { it.isIdentity } }
+
+    /**
+     * «Отправить» in the photo sheet: one send at a time, sealed in [parent] so closing the chat doesn't lose it. The
+     * edit (D159) goes with either path; an edited photo that can't be rendered says «Не удалось изменить фото».
+     */
     fun sendPhoto(caption: String) = sendPhoto(caption, _photoOriginal.value)
 
     private fun sendPhoto(caption: String, original: Boolean, asIs: Boolean = false) {
@@ -430,16 +441,17 @@ class ConversationModel(
         if (_attachSending.value) return
         _attachSending.value = true
         photoInFlight = true
+        val edit = _photoEdit.value
         val sealing = work.async {
             try { runCatching {
                 withContext(io) {
-                    if (original) media.sendOriginalPhoto(conversationId, p.file, caption, asIs)
+                    if (original) media.sendOriginalPhoto(conversationId, p.file, caption, asIs, edit)
                     else {
                         // the engine deletes the source it compressed: hand it Otter's own copy, never the user's file
                         val src = if (p.temp) p.file else media.newTempFile(".img").also { copy ->
                             try { p.file.copyTo(copy, overwrite = true) } catch (e: Exception) { copy.delete(); throw e }
                         }
-                        val id = try { store.sendPhoto(conversationId, src, caption) } catch (e: Exception) { null.also { log.log(Level.WARNING, "photo not sent: ${e.javaClass.simpleName}") } }
+                        val id = try { store.sendPhoto(conversationId, src, caption, edit) } catch (e: Exception) { null.also { log.log(Level.WARNING, "photo not sent: ${e.javaClass.simpleName}") } }
                         if (id == null && src != p.file) src.delete()
                         (if (id != null) SendFileResult.Ok else SendFileResult.Unreadable) to id
                     }
@@ -455,7 +467,8 @@ class ConversationModel(
                 val (r, id) = sealing.await()
                 when {
                     r == SendFileResult.NeedsChoice -> _stripChoice.value = caption
-                    id != null -> { _pendingPhoto.value = null; _photoOriginal.value = false; dropTemp(p); attachSent(id) }
+                    id != null -> { _photoOriginal.value = false; _photoEdit.value = null; _pendingPhoto.value = null; dropTemp(p); attachSent(id) }
+                    edit != null && r == SendFileResult.Unreadable -> _fileEvents.tryEmit(FileEvent.EditFailed)
                     !original -> _fileEvents.tryEmit(FileEvent.PhotoUnreadable)
                     else -> _fileEvents.tryEmit(fileEvent(r))
                 }
@@ -474,6 +487,7 @@ class ConversationModel(
         dropTemp(_pendingPhoto.value)
         _pendingPhoto.value = null
         _photoOriginal.value = false
+        _photoEdit.value = null
         _stripChoice.value = null
     }
 

@@ -6,6 +6,7 @@ import app.ottermsg.core.data.media.FileTransfers
 import app.ottermsg.core.data.media.FileUi
 import app.ottermsg.core.data.media.MediaFiles
 import app.ottermsg.core.data.media.PhotoTransfers
+import app.ottermsg.core.data.media.PhotoEdit
 import app.ottermsg.core.data.media.PickedFile
 import app.ottermsg.core.data.media.PickedFileSender
 import app.ottermsg.core.data.media.SendFileResult
@@ -49,8 +50,8 @@ class EngineMedia(
 
     override suspend fun sendFile(conversationId: Long, file: PickedFile, caption: String): Pair<SendFileResult, Long?> =
         sender.sendFile(conversationId, file, caption)
-    override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean): Pair<SendFileResult, Long?> =
-        sender.sendOriginalPhoto(conversationId, file, caption, asIs)
+    override suspend fun sendOriginalPhoto(conversationId: Long, file: File, caption: String, asIs: Boolean, edit: PhotoEdit?): Pair<SendFileResult, Long?> =
+        sender.sendOriginalPhoto(conversationId, file, caption, asIs, edit)
 
     override fun newTempFile(suffix: String): File = File(mediaFiles.tempDir("pick"), UUID.randomUUID().toString() + suffix)
 
