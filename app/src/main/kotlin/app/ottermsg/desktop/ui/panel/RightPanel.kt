@@ -70,7 +70,7 @@ fun imagesOf(conv: ConversationModel): PhotoImages = object : PhotoImages {
 const val TILE_PX = 256
 
 /**
- * D149: the right panel of the open chat — the profile or the group info, and «Вложения». [single]: the panel fills the
+ * D149: the right panel of the open chat — the profile or the group info, «Вложения» and (D161) «Закреплённые сообщения». [single]: the panel fills the
  * window instead of the conversation (a back arrow, no close button). «Показать в чате» goes through [onShowInChat].
  */
 @Composable
@@ -95,6 +95,11 @@ fun RightPanel(conv: ConversationModel, model: PanelModel, single: Boolean, onCl
                     PanelHeader(stringResource(Res.string.panel_media_title), subtitle = conversationTitle(ui).ifEmpty { null },
                         onBack = { model.back() }, onClose = if (single) null else onClose)
                     SharedMediaTabs(model, conv, images, p.tab, onShowInChat)
+                }
+                PanelPage.Pins -> {
+                    PanelHeader(stringResource(Res.string.pins_title), subtitle = conversationTitle(ui).ifEmpty { null },
+                        onBack = { model.back() }, onClose = if (single) null else onClose)
+                    PinnedList(ui.pins, onOpen = onShowInChat)
                 }
             }
         }

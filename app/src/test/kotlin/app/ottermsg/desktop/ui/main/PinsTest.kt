@@ -25,12 +25,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneOffset
 
-private fun mid(n: Int) = ByteArray(16) { n.toByte() }
+internal fun mid(n: Int) = ByteArray(16) { n.toByte() }
 
-private fun pinRow(target: Int, shared: Boolean, at: Long = target * 1000L) =
+internal fun pinRow(target: Int, shared: Boolean, at: Long = target * 1000L) =
     PinEntity(1, mid(target), ANNA, shared = shared, pinnedBy = ANNA, pinnedMs = at, updatedMs = at)
 
-private fun pinLineMsg(localId: Long, target: Int, pinned: Boolean, outgoing: Boolean, sender: ByteArray = if (outgoing) ME else ANNA) =
+internal fun pinLineMsg(localId: Long, target: Int, pinned: Boolean, outgoing: Boolean, sender: ByteArray = if (outgoing) ME else ANNA) =
     message(localId, outgoing, "", localId * 60_000, kind = MessageKind.SYSTEM_PIN, sender = sender,
         systemData = PinMessage.newBuilder().setMessageId(ByteString.copyFrom(mid(target))).setAuthor(ByteString.copyFrom(ANNA))
             .setPinned(pinned).build().toByteArray())
@@ -110,7 +110,8 @@ class PinsTest {
     }
 }
 
-private class FakePins(rows: List<PinEntity>) : PinStore {
+/** A [PinStore] over a flow of rows that records the calls. */
+internal class FakePins(rows: List<PinEntity>) : PinStore {
     val rows = MutableStateFlow(rows)
     val calls = mutableListOf<String>()
     override fun observe(cid: Long): Flow<List<PinEntity>> = rows

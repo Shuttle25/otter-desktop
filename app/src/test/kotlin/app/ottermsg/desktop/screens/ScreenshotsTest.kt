@@ -38,6 +38,9 @@ import app.ottermsg.desktop.ui.main.FakeGroupStore
 import app.ottermsg.desktop.ui.main.FakePersonFinder
 import app.ottermsg.desktop.ui.main.MainContent
 import app.ottermsg.desktop.ui.main.MainDeps
+import app.ottermsg.desktop.ui.main.FakePins
+import app.ottermsg.desktop.ui.main.pinLineMsg
+import app.ottermsg.desktop.ui.main.pinRow
 import app.ottermsg.desktop.ui.main.message
 import app.ottermsg.desktop.ui.main.summary
 import app.ottermsg.desktop.ui.onboarding.FakeRegistrar
@@ -129,6 +132,14 @@ class ScreenshotsTest {
         waitFor("tab_photos")
     }
 
+    /** D161: the pin strip under the header and a pin line in the chat. */
+    @Test fun pinStrip() = shoot("pin-strip") {
+        content { MainContent(chatDeps(pinned = true), scope, onQuit = {}, focused = true) }
+        openChat()
+        waitFor("pin_strip")
+        waitFor("bubble_15")
+    }
+
     @Test fun settingsRoot() = shoot("settings") {
         val deps = MainDeps(FakeChatSource(MutableStateFlow(chats())), FakeConversationStore(), FakePersonFinder(), FakeGroupStore(),
             io = Dispatchers.Unconfined, settings = settingsDeps(TestLock()))
@@ -175,8 +186,9 @@ class ScreenshotsTest {
         summary(4, "Vera", at(0, 30), body = "Thanks!"),
     )
 
-    private fun chatDeps(): MainDeps {
+    private fun chatDeps(pinned: Boolean = false): MainDeps {
         val store = FakeConversationStore()
+        val pinLine = if (pinned) listOf(pinLineMsg(16, target = 14, pinned = true, outgoing = true).copy(sentMs = at(9, 42))) else emptyList()
         store.messages.value = listOf(
             message(10, false, "Good morning! Here is the plan for Saturday", at(9, 30)),
             message(11, false, "", at(9, 31), kind = MessageKind.FILE),
@@ -184,7 +196,7 @@ class ScreenshotsTest {
             message(13, false, "", at(9, 36), kind = MessageKind.SYSTEM_KEY_CHANGED),
             message(14, false, "The lake from last time", at(9, 40), kind = MessageKind.PHOTO),
             message(15, true, "Wow! Let's go there again", at(9, 41), status = MessageStatus.DELIVERED),
-        )
+        ) + pinLine
         val shared = FakeShared()
         shared.photos.value = listOf(photoItem(14, at(9, 40)), photoItem(20, at(8, 0)), photoItem(21, at(7, 0)))
         shared.files.value = listOf(fileItem(11, at(9, 31)))
@@ -193,7 +205,7 @@ class ScreenshotsTest {
         media.fileRows.value = mapOf(11L to FileUi("Saturday plan.pdf", 184_320, FileKind.OTHER, false, FileState.READY, 0f, false, false, null))
         media.photoRows.value = listOf(14L, 20L, 21L).associateWith { attachment(it) }
         return MainDeps(FakeChatSource(MutableStateFlow(chats())), store, FakePersonFinder(), FakeGroupStore(), io = Dispatchers.Unconfined,
-            media = media, shared = shared)
+            media = media, shared = shared, pins = FakePins(if (pinned) listOf(pinRow(14, true), pinRow(10, false)) else emptyList()))
     }
 
     private fun attachment(id: Long) = AttachmentEntity(messageLocalId = id, blobKey = ByteArray(16), key = ByteArray(32), digest = ByteArray(32),

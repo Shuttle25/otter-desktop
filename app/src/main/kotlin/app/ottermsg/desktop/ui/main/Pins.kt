@@ -1,11 +1,17 @@
 package app.ottermsg.desktop.ui.main
 
+import androidx.compose.runtime.Composable
 import app.ottermsg.core.data.media.FileReaders
+import app.ottermsg.core.data.news.NewsText
 import app.ottermsg.core.database.entity.MessageEntity
 import app.ottermsg.core.database.entity.PinEntity
 import app.ottermsg.core.database.model.MessageKind
 import app.ottermsg.proto.v1.Announcement
+import app.ottermsg.desktop.res.Res
+import app.ottermsg.desktop.res.*
 import app.ottermsg.proto.v1.PinMessage
+import org.jetbrains.compose.resources.stringResource
+import java.util.Locale
 
 /** One line of a pinned message (D161), turned into text at display time (strings, the app's language for news). */
 sealed interface PinSnippet {
@@ -69,6 +75,36 @@ fun clipSnippet(text: String, max: Int): String {
     var end = max
     if (end > 0 && Character.isHighSurrogate(text[end - 1])) end--
     return text.substring(0, end).trimEnd() + "…"
+}
+
+/**
+ * A pin snippet as one line of text (D161), clipped to [max]: «📷 Фото · caption», «📎 name», «📍 Местоположение», news in
+ * the app's language (the JVM locale «Язык» sets, as the conversation picks it).
+ */
+@Composable
+fun pinSnippetText(s: PinSnippet, max: Int = Int.MAX_VALUE): String {
+    val photo = stringResource(Res.string.pin_snippet_photo)
+    val text = when (s) {
+        is PinSnippet.Text -> s.text
+        is PinSnippet.Photo -> if (s.caption.isBlank()) photo else "$photo · ${s.caption}"
+        is PinSnippet.File -> "📎 ${s.name}"
+        PinSnippet.Location -> stringResource(Res.string.pin_snippet_location)
+        is PinSnippet.News -> NewsText.pick(s.ru, s.en, Locale.getDefault().language)
+        PinSnippet.Gone -> stringResource(Res.string.pin_snippet_gone)
+    }
+    return clipSnippet(text.replace('\n', ' ').trim(), max)
+}
+
+/** The text of a SYSTEM_PIN line (D161): «Вы закрепили «…»» / «Анна открепил(а) «…»», the snippet clipped to [PIN_LINE_SNIPPET]. */
+@Composable
+fun pinLineText(l: PinLineUi): String {
+    val snippet = pinSnippetText(l.snippet, max = PIN_LINE_SNIPPET)
+    return when {
+        l.actor == null && l.pinned -> stringResource(Res.string.pin_line_you_pinned, snippet)
+        l.actor == null -> stringResource(Res.string.pin_line_you_unpinned, snippet)
+        l.pinned -> stringResource(Res.string.pin_line_pinned, l.actor, snippet)
+        else -> stringResource(Res.string.pin_line_unpinned, l.actor, snippet)
+    }
 }
 
 /** System lines clip the pinned message's text to this many characters (D161). */

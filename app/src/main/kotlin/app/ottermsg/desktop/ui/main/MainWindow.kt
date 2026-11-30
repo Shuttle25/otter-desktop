@@ -69,6 +69,7 @@ import androidx.compose.ui.window.Dialog
 import app.ottermsg.core.data.directory.PersonFinder
 import app.ottermsg.core.data.media.SharedMediaSource
 import app.ottermsg.desktop.ui.panel.PanelModel
+import app.ottermsg.desktop.ui.panel.PanelPage
 import app.ottermsg.desktop.ui.panel.RightPanel
 import app.ottermsg.core.data.group.GroupStore
 import app.ottermsg.core.data.messaging.ConversationStore
@@ -310,9 +311,13 @@ fun MainContent(
         onDispose { conv?.close() }
     }
     var panelModel by remember { mutableStateOf<PanelModel?>(null) }
+    /** The page the next panel opens on (the pin strip's list button: «Закреплённые сообщения»). */
+    var panelStart by remember { mutableStateOf<PanelPage>(PanelPage.Info) }
     DisposableEffect(conv, panelOpen) {
         val c = conv
-        val m = if (panelOpen && c != null) PanelModel(c.conversationId, deps.store, deps.groups, deps.shared, deps.media, scope, deps.io, work) else null
+        val m = if (panelOpen && c != null) PanelModel(c.conversationId, deps.store, deps.groups, deps.shared, deps.media, scope, deps.io, work,
+            start = panelStart) else null
+        panelStart = PanelPage.Info
         panelModel = m
         onDispose { m?.close(); if (panelModel === m) panelModel = null }
     }
@@ -340,6 +345,11 @@ fun MainContent(
     val lock by rememberUpdatedState(onLock)
 
     fun open(id: Long) { left = LeftPane.Chats; selected = id; settingsOpen = false }
+    /** D161: the strip's «Все закреплённые» — the panel on «Закреплённые сообщения» (opened if closed). */
+    fun openPins() {
+        val pm = panelModel
+        if (panelOpen && pm != null) pm.openPins() else { panelStart = PanelPage.Pins; panelOpen = true }
+    }
     fun openSettings() { if (deps.settings != null) { panelOpen = false; settingsOpen = true } }
     fun back(): Boolean {
         when {
@@ -404,7 +414,7 @@ fun MainContent(
             // one composition per chat: scroll position, dialogs and focus never carry over to the next one
             if (c != null) key(c.conversationId) {
                 Conversation(c, onBack = if (singlePane) ({ selected = null }) else null, panelOpen = panelOpen,
-                    onTogglePanel = { panelOpen = !panelOpen })
+                    onTogglePanel = { panelOpen = !panelOpen }, onOpenPins = ::openPins)
             }
             else EmptyState(stringResource(Res.string.main_select_chat), stringResource(Res.string.main_select_chat_text))
         }

@@ -69,6 +69,9 @@ class BubbleActions(
     /** «Открыть»: the conversation asks first for a risky received file. */
     val onOpenFile: (MessageUi) -> Unit = {},
     val onSaveFile: (Long) -> Unit = {},
+    /** D161 «Закрепить» / «Открепить»: the conversation asks «У обоих» / «Только у меня» where pins can be shared. */
+    val onPin: (Long) -> Unit = {},
+    val onUnpin: (Long) -> Unit = {},
 )
 
 /** Time and (outgoing) ticks under the text, never over it. */
@@ -84,10 +87,10 @@ fun MessageMeta(time: String, status: Int?, color: Color, modifier: Modifier = M
  * One message: outgoing right on the outgoing colour, incoming left on surface; selectable text; right-click menu
  * Copy / Retry (failed) / Delete for me. A failed own message also shows «Повторить» and «Удалить» under it.
  * Photos, files and locations (D156) sit above the caption; their menus add «Открыть» / «Сохранить в Загрузки» /
- * «Копировать координаты».
+ * «Копировать координаты». A pinnable message offers «Закрепить», a [pinned] one «Открепить» (D161).
  */
 @Composable
-fun MessageBubble(m: MessageUi, firstInGroup: Boolean, actions: BubbleActions) {
+fun MessageBubble(m: MessageUi, firstInGroup: Boolean, actions: BubbleActions, pinned: Boolean = false) {
     val extra = OtterTheme.extraColors
     val container = when {
         m.system -> MaterialTheme.colorScheme.surfaceVariant
@@ -119,6 +122,9 @@ fun MessageBubble(m: MessageUi, firstInGroup: Boolean, actions: BubbleActions) {
     val openLabel = stringResource(Res.string.file_open)
     val saveLabel = stringResource(Res.string.save_downloads)
     val copyCoordsLabel = stringResource(Res.string.loc_copy)
+    val canPin = m.pinnable && !pinned
+    val pinLabel = stringResource(Res.string.pin_action)
+    val unpinLabel = stringResource(Res.string.unpin_action)
 
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Dimens.s16)
         .padding(top = if (firstInGroup) Dimens.s8 else 2.dp)) {
@@ -150,6 +156,8 @@ fun MessageBubble(m: MessageUi, firstInGroup: Boolean, actions: BubbleActions) {
                                 if (photoReady) add(CustomAccessibilityAction(saveLabel) { actions.onSavePhoto(m.localId); true })
                                 if (coords != null) add(CustomAccessibilityAction(copyCoordsLabel) { actions.onCopy(coords); true })
                                 if (failed) add(CustomAccessibilityAction(retryLabel) { actions.onRetry(m.localId); true })
+                                if (canPin) add(CustomAccessibilityAction(pinLabel) { actions.onPin(m.localId); true })
+                                if (pinned) add(CustomAccessibilityAction(unpinLabel) { actions.onUnpin(m.localId); true })
                                 if (!m.news) add(CustomAccessibilityAction(deleteLabel) { actions.onDelete(m.localId); true })
                             }
                         },
@@ -181,8 +189,10 @@ fun MessageBubble(m: MessageUi, firstInGroup: Boolean, actions: BubbleActions) {
                     if (canCopy) MenuItem(copyLabel, act { actions.onCopy(text) })
                     if (coords != null) MenuItem(copyCoordsLabel, act { actions.onCopy(coords) })
                     if (failed) MenuItem(retryLabel, act { actions.onRetry(m.localId) })
+                    if (canPin) MenuItem(pinLabel, act { actions.onPin(m.localId) }, Modifier.testTag("menu_pin"))
+                    if (pinned) MenuItem(unpinLabel, act { actions.onUnpin(m.localId) }, Modifier.testTag("menu_unpin"))
                     if (!m.news) {
-                        if (fileReady || photoReady || canCopy || coords != null || failed) MenuSeparator()
+                        if (fileReady || photoReady || canCopy || coords != null || failed || canPin || pinned) MenuSeparator()
                         MenuItem(deleteLabel, act { actions.onDelete(m.localId) })
                     }
                 }

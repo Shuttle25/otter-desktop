@@ -48,6 +48,8 @@ enum class MediaTab { PHOTOS, FILES, LINKS, PLACES }
 sealed interface PanelPage {
     data object Info : PanelPage
     data class Media(val tab: MediaTab) : PanelPage
+    /** D161 «Закреплённые сообщения»: the chat's visible pins. */
+    data object Pins : PanelPage
 }
 
 /** «Профиль» of a 1:1 chat (the phone's ContactProfileUi without the call button: no calls on the desktop). */
@@ -126,13 +128,17 @@ class PanelModel(
     zone: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
     clock: () -> Long = System::currentTimeMillis,
+    /** The page the panel opens on (the pin strip's list button opens it on [PanelPage.Pins]). */
+    start: PanelPage = PanelPage.Info,
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
 
-    private val _page = MutableStateFlow<PanelPage>(PanelPage.Info)
+    private val _page = MutableStateFlow(start)
     val page: StateFlow<PanelPage> = _page
     fun openMedia(tab: MediaTab = MediaTab.PHOTOS) { _page.value = PanelPage.Media(tab) }
     fun selectTab(tab: MediaTab) { _page.value = PanelPage.Media(tab) }
+    /** D161: «Закреплённые сообщения». */
+    fun openPins() { _page.value = PanelPage.Pins }
     /** One step back inside the panel (Esc, the back arrow); false when already on the first page. */
     fun back(): Boolean {
         if (_page.value is PanelPage.Info) return false
