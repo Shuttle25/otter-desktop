@@ -34,6 +34,12 @@ data class PinUi(
     val shared: Boolean,
 )
 
+/**
+ * Pure (D161): unpinning [localId] asks «Открепить у всех» / «Только у меня» only for a shared pin in a chat where pins
+ * can be shared ([canShare]); otherwise it is unpinned on this device at once. The message menu and the pinned list agree.
+ */
+fun unpinAsks(pins: List<PinUi>, canShare: Boolean, localId: Long): Boolean = canShare && pins.any { it.localId == localId && it.shared }
+
 /** A SYSTEM_PIN line (D161): «Анна закрепила «…»»; [actor] null = me («Вы закрепили…»). */
 data class PinLineUi(val actor: String?, val pinned: Boolean, val snippet: PinSnippet)
 

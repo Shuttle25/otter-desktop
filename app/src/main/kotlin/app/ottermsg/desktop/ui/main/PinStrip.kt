@@ -51,7 +51,6 @@ private const val MAX_SEGMENTS = 4
  * «Закреплённое сообщение» or «Закреплено · 2 из 3», one line of the message and the «Все закреплённые» list button. A click
  * on the strip ([onTap]) jumps to its message and moves to the next older pin; [index] = the shown pin (newest = 0).
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PinStrip(pins: List<PinUi>, index: Int, onTap: () -> Unit, onOpenList: () -> Unit, modifier: Modifier = Modifier) {
     if (pins.isEmpty()) return
@@ -83,16 +82,7 @@ fun PinStrip(pins: List<PinUi>, index: Int, onTap: () -> Unit, onOpenList: () ->
                         overflow = TextOverflow.Ellipsis)
                 }
             }
-            TooltipArea(
-                tooltip = {
-                    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.inverseSurface) {
-                        Text(listLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.inverseOnSurface,
-                            modifier = Modifier.padding(horizontal = Dimens.s8, vertical = Dimens.s4))
-                    }
-                },
-                delayMillis = 600,
-                tooltipPlacement = TooltipPlacement.CursorPoint(offset = DpOffset(0.dp, 16.dp)),
-            ) {
+            Hint(listLabel) {
                 IconButton(onClick = onOpenList, modifier = Modifier.padding(end = Dimens.s4).pointerHoverIcon(PointerIcon.Hand)
                     .testTag("pin_strip_list")) {
                     Icon(Icons.AutoMirrored.Outlined.List, contentDescription = listLabel)
@@ -113,4 +103,21 @@ private fun PinBar(count: Int, current: Int, modifier: Modifier) {
                 .background(if (s == on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp)))
         }
     }
+}
+
+/** A pin icon button's hover hint (D161): [label] in a small inverse bubble under the cursor. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Hint(label: String, content: @Composable () -> Unit) {
+    TooltipArea(
+        tooltip = {
+            Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.inverseSurface) {
+                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.inverseOnSurface,
+                    modifier = Modifier.padding(horizontal = Dimens.s8, vertical = Dimens.s4))
+            }
+        },
+        delayMillis = 600,
+        tooltipPlacement = TooltipPlacement.CursorPoint(offset = DpOffset(0.dp, 16.dp)),
+        content = content,
+    )
 }

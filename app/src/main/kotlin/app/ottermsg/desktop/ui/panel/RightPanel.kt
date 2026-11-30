@@ -99,7 +99,7 @@ fun RightPanel(conv: ConversationModel, model: PanelModel, single: Boolean, onCl
                 PanelPage.Pins -> {
                     PanelHeader(stringResource(Res.string.pins_title), subtitle = conversationTitle(ui).ifEmpty { null },
                         onBack = { model.back() }, onClose = if (single) null else onClose)
-                    PinnedList(ui.pins, onOpen = onShowInChat)
+                    PinnedList(ui.pins, ui.canSharePins, onOpen = onShowInChat, onUnpin = conv::unpin)
                 }
             }
         }

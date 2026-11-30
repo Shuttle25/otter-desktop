@@ -1,5 +1,8 @@
 package app.ottermsg.desktop.ui.main
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -186,7 +189,7 @@ class PinUiTest {
         val list = listOf(PinUi(5, PinSnippet.Text("Mine"), "", true, 90 * 60_000L, true),
             PinUi(3, PinSnippet.Photo(""), "Anna", false, 60 * 60_000L, false))
         val opened = mutableListOf<Long>()
-        setContent { OtterTheme(ThemeMode.LIGHT) { PinnedList(list, onOpen = { opened += it }, zone = ZoneOffset.UTC) } }
+        setContent { OtterTheme(ThemeMode.LIGHT) { PinnedList(list, canShare = true, onOpen = { opened += it }, onUnpin = { _, _ -> }, zone = ZoneOffset.UTC) } }
         onNodeWithText("You").assertIsDisplayed()
         onNodeWithText("📷 Photo").assertIsDisplayed()
         onNodeWithText("1 Jan, 01:30").assertIsDisplayed()
@@ -194,8 +197,34 @@ class PinUiTest {
         assertEquals(listOf(3L), opened)
     }
 
+    @Test fun theListUnpinsLikeTheMenu() = runComposeUiTest {
+        // a shared pin asks «Открепить у всех» / «Только у меня»; a local one, or any where pins can't be shared, goes at once
+        val list = listOf(PinUi(5, PinSnippet.Text("Shared"), "", true, 0, shared = true),
+            PinUi(3, PinSnippet.Text("Local"), "Anna", false, 0, shared = false))
+        var canShare by mutableStateOf(true)
+        val calls = mutableListOf<String>()
+        setContent {
+            OtterTheme(ThemeMode.LIGHT) { PinnedList(list, canShare, onOpen = {}, onUnpin = { id, all -> calls += "unpin $id $all" }) }
+        }
+        onNodeWithTag("pin_unpin_3").performClick()
+        assertEquals(listOf("unpin 3 false"), calls)
+        onNodeWithTag("pin_unpin_5").performClick()
+        onNodeWithText("Unpin for everyone").assertIsDisplayed()
+        onNodeWithTag("pin_choice_all").performClick()
+        assertEquals(listOf("unpin 3 false", "unpin 5 true"), calls)
+        assertEquals(0, count("pin_choice_all"))
+        onNodeWithTag("pin_unpin_5").performClick()
+        onNodeWithTag("pin_choice_me").performClick()
+        assertEquals("unpin 5 false", calls.last())
+        canShare = false
+        waitForIdle()
+        onNodeWithTag("pin_unpin_5").performClick()
+        assertEquals(0, count("pin_choice_all"))
+        assertEquals(listOf("unpin 3 false", "unpin 5 true", "unpin 5 false", "unpin 5 false"), calls)
+    }
+
     @Test fun anEmptyListSaysSo() = runComposeUiTest {
-        setContent { OtterTheme(ThemeMode.LIGHT) { PinnedList(emptyList(), onOpen = {}) } }
+        setContent { OtterTheme(ThemeMode.LIGHT) { PinnedList(emptyList(), canShare = true, onOpen = {}, onUnpin = { _, _ -> }) } }
         onNodeWithText("No pinned messages").assertIsDisplayed()
     }
 

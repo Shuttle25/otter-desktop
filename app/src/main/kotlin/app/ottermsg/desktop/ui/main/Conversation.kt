@@ -132,7 +132,7 @@ fun Conversation(
             onPin = { id -> if (model.ui.value.canSharePins) pinAsk = id else model.pin(id, shared = false) },
             onUnpin = { id ->
                 val u = model.ui.value
-                if (u.canSharePins && u.pins.any { it.localId == id && it.shared }) unpinAsk = id else model.unpin(id, everyone = false)
+                if (unpinAsks(u.pins, u.canSharePins, id)) unpinAsk = id else model.unpin(id, everyone = false)
             })
     }
     val canAttach = ui.loaded && ui.canWrite
