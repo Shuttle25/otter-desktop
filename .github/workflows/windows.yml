@@ -1,0 +1,26 @@
+# Builds the Windows app image (jpackage cannot cross-build). Engine: otter-android at ENGINE_REF (D151: main).
+name: windows
+on:
+  push: { branches: [ci-windows] }
+  workflow_dispatch:
+env: { ENGINE_REF: 4fac48a }
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: otter-desktop }
+      - uses: actions/checkout@v4
+        with: { repository: Shuttle25/otter-android, ref: main, path: otter-android, fetch-depth: 0 }
+      - run: git -C otter-android checkout ${{ env.ENGINE_REF }}
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - working-directory: otter-desktop
+        run: ./gradlew.bat --no-daemon :app:createDistributable
+      - working-directory: otter-desktop/app/build/compose/binaries/main/app
+        shell: pwsh
+        run: |
+          Compress-Archive -Path otter-desktop -DestinationPath "$env:GITHUB_WORKSPACE/otter-desktop_0.2.0_windows_x86-64.zip"
+          Get-FileHash "$env:GITHUB_WORKSPACE/otter-desktop_0.2.0_windows_x86-64.zip" -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with: { name: otter-desktop-windows, path: otter-desktop_0.2.0_windows_x86-64.zip, compression-level: 0 }
